@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Smart Attendance | Beta Test Dashboard</title>
+    <script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-900 text-slate-100 min-h-screen p-4 md:p-10 font-sans">
+
+    <header class="max-w-6xl mx-auto mb-10 border-b border-slate-700 pb-6 flex justify-between items-end">
+        <div>
+            <h1 class="text-4xl font-extrabold text-blue-400">Smart QR Beta</h1>
+            <p class="text-slate-400">Manual Integration Testing Environment</p>
+        </div>
+        <div id="connection-status" class="px-3 py-1 rounded-full bg-red-500/20 text-red-400 text-xs font-bold border border-red-500/50">
+            OFFLINE
+        </div>
+    </header>
+
+    <main class="max-w-6xl mx-auto grid grid-cols-1 lg:grid-cols-2 gap-8">
+        
+        <section class="bg-slate-800 p-8 rounded-2xl shadow-2xl border border-slate-700">
+            <div class="flex items-center justify-between mb-6">
+                <h2 class="text-2xl font-bold text-white">Faculty View</h2>
+                <span class="bg-blue-500/10 text-blue-400 text-xs px-2 py-1 rounded">Real-time QR</span>
+            </div>
+
+            <div class="space-y-4 mb-8">
+                <div>
+                    <label class="block text-xs font-bold text-slate-500 uppercase mb-1">Session ID (from Seed Output)</label>
+                    <input type="text" id="sessionIdInput" placeholder="Paste Session ID here..." 
+                           class="w-full bg-slate-900 border border-slate-600 rounded-lg px-4 py-2 text-blue-300 focus:outline-none focus:border-blue-500">
+                </div>
+                <button onclick="startFacultyLiveSession()" class="w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-3 rounded-lg transition-all">
+                    Start Broadcasting QR
+                </button>
+            </div>
+            
+            <div class="flex flex-col items-center justify-center p-6 bg-white rounded-xl aspect-square max-w-[300px] mx-auto mb-4">
+                <div id="qrcode"></div>
+                <div id="qr-placeholder" class="text-slate-400 text-center text-sm">Waiting for session...</div>
+            </div>
+            <div id="timer-bar" class="w-full bg-slate-700 h-2 rounded-full overflow-hidden mb-2">
+                <div id="timer-progress" class="bg-blue-500 h-full w-full transition-all duration-1000"></div>
+            </div>
+            <p id="token-display" class="text-center text-xs font-mono text-slate-500 italic">No Token Generated</p>
+        </section>
+
+        <section class="flex flex-col gap-8">
+            <div class="bg-slate-800 p-8 rounded-2xl shadow-2xl border border-slate-700">
+                <h2 class="text-2xl font-bold text-green-400 mb-6">Student Phone</h2>
+                
+                <div class="grid grid-cols-2 gap-4 mb-6">
+                    <button onclick="simulateLogin('rahul@student.com')" class="bg-slate-700 hover:bg-slate-600 py-2 rounded font-bold text-sm">
+                        Login: Rahul
+                    </button>
+                    <button onclick="simulateLogin('admin@college.com')" class="bg-slate-700 hover:bg-slate-600 py-2 rounded font-bold text-sm text-red-300">
+                        Login: Admin (Fail Test)
+                    </button>
+                </div>
+
+                <div class="p-4 bg-slate-900 rounded-lg border border-slate-700 mb-6">
+                    <p class="text-[10px] text-slate-500 uppercase font-bold mb-2">Current Token in Scanner</p>
+                    <p id="scanned-token" class="font-mono text-green-300 break-all text-sm">---</p>
+                </div>
+
+                <button id="mark-btn" onclick="markAttendance()" disabled 
+                        class="w-full bg-green-600 disabled:bg-slate-700 disabled:opacity-50 text-white font-bold py-4 rounded-lg shadow-lg hover:bg-green-500 transition-all">
+                    SCAN & MARK PRESENT
+                </button>
+                <p id="api-status" class="mt-4 text-center font-bold text-sm"></p>
+            </div>
+
+            <div class="bg-slate-800 p-6 rounded-2xl border border-slate-700 flex-grow">
+                <h3 class="text-lg font-bold mb-4 flex justify-between">
+                    Live Ticker <span class="text-xs text-slate-500 italic">Updates from DB</span>
+                </h3>
+                <div id="ticker" class="space-y-2 max-h-[150px] overflow-y-auto">
+                    <p class="text-slate-500 text-sm">Waiting for first scan...</p>
+                </div>
+            </div>
+        </section>
+
+    </main>
+
+    <script>
+        const socket = io('http://localhost:5000');
+        let currentToken = "";
+        let studentJWT = "";
+        let timerInterval;
+
+        // Socket Connection UI
+        socket.on('connect', () => {
+            const el = document.getElementById('connection-status');
+            el.innerText = 'ONLINE';
+            el.classList.replace('bg-red-500/20', 'bg-green-500/20');
+            el.classList.replace('text-red-400', 'text-green-400');
+            el.classList.replace('border-red-500/50', 'border-green-500/50');
+        });
+
+        // 1. Faculty Start Session
+        function startFacultyLiveSession() {
+            const sid = document.getElementById('sessionIdInput').value;
+            if(!sid) return alert("Please paste the Session ID from the Seed Script!");
+
+            document.getElementById('qr-placeholder').classList.add('hidden');
+            
+            socket.emit('join-session', sid);
+            socket.emit('start-attendance', { sessionId: sid });
+            console.log("Session joining: ", sid);
+        }
+
+        // 2. Real-time QR Refresh Handler
+        socket.on("update-qr", (data) => {
+            currentToken = data.token;
+            document.getElementById('token-display').innerText = `Active: ${data.token}`;
+            document.getElementById('scanned-token').innerText = data.token;
+            
+            // Generate QR Code
+            const qrContainer = document.getElementById("qrcode");
+            qrContainer.innerHTML = "";
+            new QRCode(qrContainer, {
+                text: JSON.stringify({ sid: document.getElementById('sessionIdInput').value, t: data.token }),
+                width: 200,
+                height: 200
+            });
+
+            resetTimer(20);
+        });
+
+        // 3. Simulated Student Login
+        async function simulateLogin(email) {
+            try {
+                const res = await fetch('http://localhost:5000/api/auth/login', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ email, password: "password123", role: email.includes('admin') ? 'admin' : 'student' })
+                });
+                const data = await res.json();
+                if(data.success) {
+                    studentJWT = data.token;
+                    document.getElementById('mark-btn').disabled = false;
+                    document.getElementById('api-status').innerText = `Logged in as: ${data.user.name}`;
+                    document.getElementById('api-status').className = "mt-4 text-center font-bold text-sm text-green-400";
+                }
+            } catch (e) { alert("Login Failed. Is server running?"); }
+        }
+
+        // 4. Mark Attendance (Final Integration Test)
+        async function markAttendance() {
+            const sid = document.getElementById('sessionIdInput').value;
+            const statusEl = document.getElementById('api-status');
+            
+            statusEl.innerText = "Processing scan...";
+
+            try {
+                const res = await fetch('http://localhost:5000/api/student/mark', {
+                    method: 'POST',
+                    headers: { 
+                        'Content-Type': 'application/json',
+                        'Authorization': `Bearer ${studentJWT}` 
+                    },
+                    body: JSON.stringify({ sessionId: sid, qrToken: currentToken })
+                });
+                
+                const data = await res.json();
+                statusEl.innerText = data.message;
+                
+                if(res.status === 200) {
+                    statusEl.className = "mt-4 text-center font-bold text-sm text-green-400";
+                    addTickerItem("Attendance Recorded Successfully!");
+                } else {
+                    statusEl.className = "mt-4 text-center font-bold text-sm text-red-400";
+                }
+            } catch (e) {
+                statusEl.innerText = "Network Error - Check WiFi Bypass";
+            }
+        }
+
+        // UI Helpers
+        function resetTimer(sec) {
+            clearInterval(timerInterval);
+            let time = sec;
+            const bar = document.getElementById('timer-progress');
+            
+            timerInterval = setInterval(() => {
+                time--;
+                const percent = (time / sec) * 100;
+                bar.style.width = `${percent}%`;
+                if(time <= 0) clearInterval(timerInterval);
+            }, 1000);
+        }
+
+        function addTickerItem(msg) {
+            const ticker = document.getElementById('ticker');
+            const p = document.createElement('p');
+            p.className = "text-xs bg-slate-900 p-2 rounded border-l-2 border-green-500 animate-pulse";
+            p.innerText = `[${new Date().toLocaleTimeString()}] ${msg}`;
+            ticker.prepend(p);
+        }
+        socket.on("attendance-marked", (data) => {
+    const ticker = document.getElementById('ticker');
+    
+    // Remove the "Waiting" placeholder if it's there
+    if (ticker.innerText.includes("Waiting")) ticker.innerHTML = "";
+
+    const div = document.createElement('div');
+    div.className = "flex justify-between items-center bg-slate-900 p-3 rounded-lg border-l-4 border-blue-500 animate-bounce-short mb-2";
+    div.innerHTML = `
+        <div>
+            <p class="text-sm font-bold text-white">${data.name}</p>
+            <p class="text-[10px] text-slate-500 uppercase">${data.rollNumber}</p>
+        </div>
+        <span class="text-[10px] bg-blue-500/20 text-blue-400 px-2 py-1 rounded-full font-bold">
+            ${data.time}
+        </span>
+    `;
+    ticker.prepend(div);
+    
+    // Small animation cleanup
+    setTimeout(() => div.classList.remove('animate-bounce-short'), 1000);
+});
+    </script>
+</body>
+</html>
