@@ -1,20 +1,19 @@
-// server/routes/authRoutes.js
-import express from "express";
+import express from 'express';
 import {
-  signup,
   login,
-  logout,
-  checkAuth,
-} from "../controllers/authController.js";
-import { verifyToken } from "../middleware/authMiddleware.js";
+  getMe,
+  checkSetup,
+  setupAdmin,
+  register // <-- Import the new function
+} from '../controllers/authController.js';
+import { verifyToken } from '../middleware/authMiddleware.js';
 
 const router = express.Router();
 
-router.post("/signup", signup);
-router.post("/login", login);
-router.post("/logout", logout);
-
-// Protected route to check if user is still logged in on frontend page refresh
-router.get("/check", verifyToken, checkAuth);
+router.get('/check-setup', checkSetup);   
+router.post('/setup',      setupAdmin);   
+router.post('/login',      login);
+router.post('/register',   register); // <-- Add this route
+router.get('/me',          verifyToken, getMe);
 
 export default router;

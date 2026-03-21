@@ -1,22 +1,22 @@
-import mongoose from "mongoose";
+import mongoose from 'mongoose';
 
-const classSchema = new mongoose.Schema({
-  name: { type: String, required: true }, // e.g., "Grade 10"
-  section: { type: String, required: true }, // e.g., "A"
-  
-  // This array links which teacher teaches which subject in THIS class
-  curriculum: [
-    {
-      subject: { type: mongoose.Schema.Types.ObjectId, ref: "Subject" },
-      faculty: { type: mongoose.Schema.Types.ObjectId, ref: "User" } 
-    }
-  ],
-  
-  // List of students officially enrolled in this class section
-  students: [{ type: mongoose.Schema.Types.ObjectId, ref: "User" }]
-}, { timestamps: true });
+const assignmentSchema = new mongoose.Schema(
+  {
+    subject: { type: mongoose.Schema.Types.ObjectId, ref: 'Subject', required: true },
+    faculty: { type: mongoose.Schema.Types.ObjectId, ref: 'User',    required: true },
+  },
+  { _id: false }
+);
 
-// Ensure you can't have two "Grade 10-A"s
-classSchema.index({ name: 1, section: 1 }, { unique: true });
+const classSchema = new mongoose.Schema(
+  {
+    name:        { type: String, required: true, trim: true },
+    section:     { type: String, trim: true, default: '' },
+    department:  { type: String, trim: true },
+    assignments: [assignmentSchema],
+    students:    [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
+  },
+  { timestamps: true }
+);
 
-export const Class = mongoose.model("Class", classSchema);
+export default mongoose.model('Class', classSchema);

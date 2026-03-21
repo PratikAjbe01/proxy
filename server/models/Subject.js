@@ -1,9 +1,13 @@
-import mongoose from "mongoose";
+import mongoose from 'mongoose';
 
-const subjectSchema = new mongoose.Schema({
-  name: { type: String, required: true, unique: true },
-  code: { type: String, required: true, unique: true }, // e.g., PHYS101
-  description: { type: String }
-}, { timestamps: true });
+const subjectSchema = new mongoose.Schema(
+  {
+    name:       { type: String, required: true, trim: true },
+    code:       { type: String, required: true, unique: true, trim: true, uppercase: true },
+    department: { type: String, trim: true },
+    credits:    { type: Number, default: 3 },
+  },
+  { timestamps: true }
+);
 
-export const Subject = mongoose.model("Subject", subjectSchema);
+export default mongoose.model('Subject', subjectSchema);

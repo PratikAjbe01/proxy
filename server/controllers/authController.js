@@ -1,121 +1,154 @@
-// server/controllers/authController.js
-import bcryptjs from "bcryptjs";
-import { User } from "../models/User.js";
-import { generateTokenAndSetCookie } from "../middleware/genrateToken.js";
+import jwt  from 'jsonwebtoken';
+import User from '../models/User.js';
 
-export const signup = async (req, res) => {
-  const { email, password, name, role, rollNumber, course, semester, classId } =
-    req.body;
+const signToken = (id) =>
+  jwt.sign({ id }, process.env.JWT_SECRET, {
+    expiresIn: process.env.JWT_EXPIRES_IN || '7d',
+  });
 
+
+// ──────────────────────────────────────────
+// POST /api/auth/register (NEW)
+// ──────────────────────────────────────────
+export const register = async (req, res) => {
   try {
-    if (!email || !password || !name) {
-      return res
-        .status(400)
-        .json({
-          success: false,
-          message: "Name, email, and password are required",
-        });
+    const { name, email, password, role, rollNumber, department } = req.body;
+
+    if (!name || !email || !password) {
+      return res.status(400).json({ success: false, message: 'Name, email, and password are required' });
     }
 
-    const userAlreadyExists = await User.findOne({ email });
-    if (userAlreadyExists) {
-      return res
-        .status(400)
-        .json({ success: false, message: "User already exists" });
+    // Prevent users from bypassing the setup page to become admins
+    if (role === 'admin') {
+      return res.status(403).json({ success: false, message: 'Admins cannot be created via standard registration' });
     }
 
-    // Password hashing is handled automatically by our Mongoose 'pre-save' hook!
-    const user = new User({
+    const existingUser = await User.findOne({ email });
+    if (existingUser) {
+      return res.status(400).json({ success: false, message: 'Email already in use' });
+    }
+
+    const user = await User.create({
       name,
       email,
       password,
-      role: role || "student",
-      rollNumber,
-      course,
-      semester,
-      classId,
+      role: role || 'student', // Default to student
+      rollNumber: role === 'student' ? rollNumber : undefined,
+      department: role === 'faculty' ? department : undefined,
     });
 
-    await user.save();
-
-    const token = generateTokenAndSetCookie(res, user._id);
+    const token = signToken(user._id);
 
     res.status(201).json({
       success: true,
-      message: "User created successfully",
-      user: { ...user._doc, password: undefined },
       token,
+      user: {
+        _id: user._id,
+        name: user.name,
+        email: user.email,
+        role: user.role,
+        rollNumber: user.rollNumber,
+        department: user.department,
+      },
     });
-  } catch (error) {
-    console.error("Signup Error:", error);
-    res
-      .status(500)
-      .json({ success: false, message: "Server error during signup" });
+  } catch (err) {
+    console.error('[register]', err.message);
+    res.status(500).json({ success: false, message: 'Server error during registration' });
   }
 };
 
+// ──────────────────────────────────────────
+// POST /api/auth/login
+// ──────────────────────────────────────────
 export const login = async (req, res) => {
-  const { email, password, role } = req.body;
-
   try {
-    const user = await User.findOne({ email });
-    if (!user) {
-      return res
-        .status(400)
-        .json({ success: false, message: "Invalid credentials!" });
-    }
+    const { email, password, role } = req.body;
+    if (!email || !password)
+      return res.status(400).json({ success: false, message: "Email and password are required" });
 
-    const isPasswordValid = await bcryptjs.compare(password, user.password);
-    if (!isPasswordValid) {
-      return res
-        .status(400)
-        .json({ success: false, message: "Invalid credentials!" });
-    }
+    const user = await User.findOne({ email }).select("+password");
+    if (!user || !(await user.comparePassword(password)))
+      return res.status(401).json({ success: false, message: "Invalid email or password" });
 
-    // Enforce role selection at login (prevents students logging in via the Faculty portal)
-    if (role && role !== user.role) {
+    if (!user.isActive)
+      return res.status(403).json({ success: false, message: "Account is deactivated. Contact admin." });
+
+    // If the frontend sends a role, validate it matches the account
+    if (role && user.role !== role) {
       return res.status(403).json({
         success: false,
-        message: `Account mismatch. You are registered as a ${user.role}.`,
+        message: `This account is registered as ${user.role}, not ${role}. Please select the correct role.`,
       });
     }
 
-    const token = generateTokenAndSetCookie(res, user._id);
+    const token = signToken(user._id);
 
-    user.lastLogin = new Date();
-    await user.save({ validateModifiedOnly: true });
-
-    res.status(200).json({
+    res.json({
       success: true,
-      message: "Logged in successfully",
-      user: { ...user._doc, password: undefined },
       token,
+      user: {
+        _id:        user._id,
+        name:       user.name,
+        email:      user.email,
+        role:       user.role,
+        rollNumber: user.rollNumber,
+        department: user.department,
+        phone:      user.phone,
+      },
     });
-  } catch (error) {
-    console.error("Login Error:", error);
-    res
-      .status(500)
-      .json({ success: false, message: "Server error during login" });
-  }
-};
-
-export const logout = async (req, res) => {
-  try {
-    res.clearCookie("token");
-    res.status(200).json({ success: true, message: "Logged out successfully" });
-  } catch (error) {
-    res
-      .status(500)
-      .json({ success: false, message: "Server error during logout" });
-  }
-};
-
-export const checkAuth = async (req, res) => {
-  try {
-    // req.user is already populated by the verifyToken middleware
-    res.status(200).json({ success: true, user: req.user });
-  } catch (error) {
-    console.error("CheckAuth Error:", error);
+  } catch (err) {
+    console.error("[login]", err.message);
     res.status(500).json({ success: false, message: "Server error" });
+  }
+};
+
+// ──────────────────────────────────────────
+// GET /api/auth/me
+// ──────────────────────────────────────────
+export const getMe = (req, res) => {
+  res.json({ success: true, user: req.user });
+};
+
+export const checkSetup = async (req, res) => {
+  try {
+    const adminExists = await User.findOne({ role: 'admin' });
+    res.json({ setupRequired: !adminExists });
+  } catch (err) {
+    res.status(500).json({ message: 'Server error' });
+  }
+};
+
+export const setupAdmin = async (req, res) => {
+  try {
+    const adminExists = await User.findOne({ role: "admin" });
+    if (adminExists) {
+      return res.status(403).json({
+        message: "Setup already completed. An admin account already exists.",
+      });
+    }
+
+    const { name, email, password } = req.body;
+    if (!name || !email || !password) {
+      return res.status(400).json({ message: "Name, email, and password are required" });
+    }
+    if (password.length < 6) {
+      return res.status(400).json({ message: "Password must be at least 6 characters" });
+    }
+
+    const admin = await User.create({ name, email, password, role: "admin" });
+
+    // FIX: was generateToken() — function is named signToken in this file
+    const token = signToken(admin._id);
+
+    res.status(201).json({
+      message: "Admin account created successfully",
+      token,
+      user: { id: admin._id, name: admin.name, email: admin.email, role: admin.role },
+    });
+  } catch (err) {
+    if (err.code === 11000) {
+      return res.status(400).json({ message: "Email already in use" });
+    }
+    res.status(500).json({ message: "Server error during setup" });
   }
 };
