@@ -1,11 +1,12 @@
-import express from "express";
-import { markAttendance } from "../controllers/attendanceController.js";
-import { verifyToken, restrictTo } from "../middleware/authMiddleware.js";
-import { verifyCollegeWiFi } from "../middleware/networkCheck.js";
+import express from 'express';
+import { getDashboardData, getAttendanceHistory } from '../controllers/studentController.js';
+import { verifyToken, restrictTo } from '../middleware/authMiddleware.js';
 
 const router = express.Router();
 
-// The "Gauntlet": Token Auth -> Role Check -> WiFi Check -> Final Logic
-router.post("/mark", verifyToken, restrictTo('student'), verifyCollegeWiFi, markAttendance);
+router.use(verifyToken, restrictTo('student'));
+
+router.get('/dashboard',           getDashboardData);
+router.get('/attendance-history',  getAttendanceHistory);
 
 export default router;
