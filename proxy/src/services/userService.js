@@ -27,12 +27,61 @@ export const createSubject = async (payload, token) => {
   return data;
 };
 
-export const createClass = async (payload, token) => {
+export const createClass = async (classData, token) => {
   const res = await fetch(`${API_URL}/admin/classes`, {
     method: "POST",
     headers: buildHeaders(token),
     credentials: "include",
-    body: JSON.stringify(payload),
+    body: JSON.stringify(classData),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.message || "Failed to create class");
+  return data;
+};
+
+
+// ... existing code in userService.js ...
+
+export const getAllSubjects = async (token) => {
+  const res = await fetch(`${API_URL}/admin/subjects`, {
+    headers: buildHeaders(token),
+    credentials: "include",
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.message);
+  return data;
+};
+
+export const getAllClasses = async (token) => {
+  const res = await fetch(`${API_URL}/admin/classes`, {
+    headers: buildHeaders(token),
+    credentials: "include",
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.message);
+  return data;
+};
+
+
+
+// Add this to your userService.js
+export const getAllFaculty = async (token) => {
+  const res = await fetch(`${API_URL}/admin/faculty`, {
+    headers: buildHeaders(token),
+    credentials: "include",
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.message);
+  return data;
+};
+
+// This uses the existing updateClass endpoint to save assignments
+export const updateClassAssignments = async (classId, assignments, token) => {
+  const res = await fetch(`${API_URL}/admin/classes/${classId}`, {
+    method: "PUT",
+    headers: buildHeaders(token),
+    credentials: "include",
+    body: JSON.stringify({ assignments }),
   });
   const data = await res.json();
   if (!res.ok) throw new Error(data.message);

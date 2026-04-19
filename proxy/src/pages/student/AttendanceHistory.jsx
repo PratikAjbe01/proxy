@@ -1,133 +1,312 @@
 import { useState, useEffect } from "react";
-import { motion } from "framer-motion";
-import { ArrowLeft, Filter, History } from "lucide-react";
+import { motion, AnimatePresence } from "framer-motion";
+import {
+  ArrowLeft,
+  BookOpen,
+  Calendar as CalendarIcon,
+  ChevronRight,
+  Shield,
+} from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import useAuthStore from "../../store/authStore";
-import { getStudentAttendanceHistory } from "../../services/attendanceService";
-import { formatDate, getAttendanceColor, getAttendanceBg } from "../../utils/helpers";
+import { studentAPI } from "../../services/authService";
+import { formatDate, getAttendanceColor } from "../../utils/helpers";
 import Loader from "../../components/Loader";
 
 const AttendanceHistory = () => {
   const { token } = useAuthStore();
   const navigate = useNavigate();
-  const [records, setRecords] = useState([]);
+  const [history, setHistory] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [filter, setFilter] = useState("all");
+  const [selectedSubject, setSelectedSubject] = useState(null);
 
   useEffect(() => {
-    const fetch = async () => {
-      try {
-        const data = await getStudentAttendanceHistory(token);
-        setRecords(data.records || []);
-      } catch {
-        setRecords([]);
-      } finally {
-        setLoading(false);
-      }
-    };
-    fetch();
+    studentAPI
+      .getAttendanceHistory(token)
+      .then((data) => setHistory(data.history || []))
+      .finally(() => setLoading(false));
   }, [token]);
 
-  const filtered = filter === "all" ? records : records.filter((r) => r.status?.toLowerCase() === filter);
+  // Group history by subject
+  const subjects = history.reduce((acc, curr) => {
+    const key = curr.subject;
+    if (!acc[key]) {
+      acc[key] = {
+        name: key,
+        code: curr.subjectCode,
+        count: 0,
+        dates: [],
+      };
+    }
+    acc[key].count += 1;
+    acc[key].dates.push(
+      new Date(curr.date).toISOString().split("T")[0]
+    );
+    return acc;
+  }, {});
 
-  const stats = {
-    total: records.length,
-    present: records.filter((r) => r.status !== "Absent").length,
-  };
-  const percentage = stats.total > 0 ? Math.round((stats.present / stats.total) * 100) : 0;
+  const subjectList = Object.values(subjects);
+
+  if (loading)
+    return (
+      <div className="py-20 flex justify-center">
+        <Loader />
+      </div>
+    );
 
   return (
-    <div className="space-y-6 max-w-4xl mx-auto">
+    <div className="min-h-screen bg-[#0A0C10] text-[#F1F5F9] font-sans selection:bg-[#00D4FF] selection:text-[#0A0C10] relative overflow-hidden">
+      
+      {/* Tactical UI Artifacts - Background Grid */}
+      <div className="absolute inset-0 pointer-events-none opacity-5">
+        <div className="absolute inset-0 bg-[linear-gradient(rgba(18,16,16,0)_50%,rgba(0,0,0,0.25)_50%),linear-gradient(90deg,rgba(0,212,255,0.02),rgba(0,255,0,0.01),rgba(0,212,255,0.02))] bg-[length:100%_4px,3px_100%]" />
+      </div>
+
+      <motion.div
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        transition={{ duration: 0.4 }}
+        className="relative z-10"
+      >
+        {/* Header Navigation */}
+        <div className="border-b border-[#2A2D35]/50 px-4 sm:px-6 lg:px-10 py-6 space-y-4">
+          <div className="flex items-center gap-3">
+            <button
+              onClick={() =>
+                selectedSubject ? setSelectedSubject(null) : navigate(-1)
+              }
+              className="w-10 h-10 flex items-center justify-center rounded-sm border border-[#2A2D35] text-[#64748B] hover:text-[#00D4FF] hover:border-[#00D4FF] transition-all"
+            >
+              <ArrowLeft className="w-5 h-5" strokeWidth={1.5} />
+            </button>
+
+            <div>
+              <motion.h1
+                key={selectedSubject ? "detail" : "list"}
+                initial={{ opacity: 0, x: -10 }}
+                animate={{ opacity: 1, x: 0 }}
+                className="text-2xl sm:text-3xl font-bold tracking-tight flex items-center gap-2"
+              >
+                {selectedSubject ? (
+                  <>
+                    <Shield className="w-6 h-6 text-[#00D4FF]" strokeWidth={1.5} />
+                    {selectedSubject.name}
+                  </>
+                ) : (
+                  <>
+                    <BookOpen className="w-6 h-6 text-[#00D4FF]" strokeWidth={1.5} />
+                    Subject Registry
+                  </>
+                )}
+              </motion.h1>
+              <p className="font-mono text-[9px] uppercase tracking-widest text-[#64748B] font-bold mt-1">
+                {selectedSubject
+                  ? `Attendance Heatmap • ${selectedSubject.code}`
+                  : "Click subject to view attendance details"}
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {/* Main Content */}
+        <div className="px-4 sm:px-6 lg:px-10 py-8">
+          <AnimatePresence mode="wait">
+            {!selectedSubject ? (
+              /* SUBJECT LIST VIEW */
+              <motion.div
+                initial={{ opacity: 0, y: 20 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -20 }}
+                className="grid grid-cols-1 md:grid-cols-2 gap-4"
+              >
+                {subjectList.map((sub, idx) => (
+                  <motion.button
+                    key={sub.name}
+                    initial={{ opacity: 0, y: 20 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ delay: idx * 0.05 }}
+                    onClick={() => setSelectedSubject(sub)}
+                    className="group relative text-left"
+                  >
+                    {/* Card Background */}
+                    <div className="absolute inset-0 bg-[#111318] border border-[#2A2D35] rounded-sm pointer-events-none" />
+
+                    {/* Gradient accent on hover */}
+                    <div className="absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-[#00D4FF]/0 via-[#00D4FF]/50 to-[#00D4FF]/0 opacity-0 group-hover:opacity-100 transition-opacity duration-300" />
+
+                    {/* Content */}
+                    <div className="relative p-6 flex justify-between items-center">
+                      <div className="flex items-center gap-4">
+                        <div className="w-12 h-12 bg-[#00D4FF]/10 rounded-sm flex items-center justify-center text-[#00D4FF] border border-[#00D4FF]/30 group-hover:border-[#00D4FF] transition-colors">
+                          <BookOpen
+                            className="w-6 h-6"
+                            strokeWidth={1.5}
+                          />
+                        </div>
+                        <div>
+                          <h3 className="text-[#F1F5F9] font-bold text-sm tracking-tight">
+                            {sub.name}
+                          </h3>
+                          <p className="text-[#64748B] font-mono text-[9px] uppercase tracking-widest mt-1">
+                            {sub.code}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="text-right flex items-center gap-4">
+                        <div>
+                          <p className="text-2xl font-black leading-none">
+                            {sub.count}
+                          </p>
+                          <p className="text-[9px] text-[#64748B] font-bold uppercase tracking-widest mt-1">
+                            Sessions
+                          </p>
+                        </div>
+                        <ChevronRight
+                          className="w-5 h-5 text-[#64748B] group-hover:text-[#00D4FF] transition-colors"
+                          strokeWidth={1.5}
+                        />
+                      </div>
+                    </div>
+                  </motion.button>
+                ))}
+              </motion.div>
+            ) : (
+              /* HEATMAP VIEW */
+              <motion.div
+                initial={{ opacity: 0, scale: 0.95 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.95 }}
+                className="relative"
+              >
+                <div className="absolute inset-0 bg-[#111318] border border-[#2A2D35] rounded-sm pointer-events-none" />
+                <div className="absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-[#00D4FF]/0 via-[#00D4FF]/50 to-[#00D4FF]/0 opacity-50" />
+
+                <div className="relative p-8 space-y-8">
+                  <AttendanceHeatmap markedDates={selectedSubject.dates} />
+
+                  {/* Stats Grid */}
+                  <div className="grid grid-cols-2 gap-4">
+                    <div className="relative">
+                      <div className="absolute inset-0 bg-[#0A0C10] border border-[#2A2D35] rounded-sm pointer-events-none" />
+                      <div className="absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-[#10B981]/0 via-[#10B981]/50 to-[#10B981]/0 opacity-50" />
+                      <div className="relative p-4 space-y-1">
+                        <p className="text-[#64748B] text-[9px] font-black uppercase tracking-widest">
+                          Total Attended
+                        </p>
+                        <p className="text-3xl font-black text-[#10B981]">
+                          {selectedSubject.count}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="relative">
+                      <div className="absolute inset-0 bg-[#0A0C10] border border-[#2A2D35] rounded-sm pointer-events-none" />
+                      <div className="absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-[#00D4FF]/0 via-[#00D4FF]/50 to-[#00D4FF]/0 opacity-50" />
+                      <div className="relative p-4 space-y-1">
+                        <p className="text-[#64748B] text-[9px] font-black uppercase tracking-widest">
+                          Last Attended
+                        </p>
+                        <p className="text-sm font-black text-[#00D4FF] uppercase tracking-tight">
+                          {selectedSubject.dates[0]
+                            ? formatDate(
+                                selectedSubject.dates[0]
+                              )
+                            : "—"}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
+      </motion.div>
+    </div>
+  );
+};
+
+// TACTICAL GRID HEATMAP COMPONENT
+const AttendanceHeatmap = ({ markedDates }) => {
+  const today = new Date();
+  const daysInMonth = new Date(
+    today.getFullYear(),
+    today.getMonth() + 1,
+    0
+  ).getDate();
+  const monthName = today.toLocaleString("default", { month: "long" });
+
+  return (
+    <div className="space-y-6">
       {/* Header */}
-      <div className="flex items-center gap-3">
-        <button onClick={() => navigate(-1)} className="w-9 h-9 flex items-center justify-center rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-gray-400 hover:text-white transition-colors">
-          <ArrowLeft className="w-4 h-4" />
-        </button>
-        <div>
-          <h1 className="text-2xl font-black text-white">Attendance History</h1>
-          <p className="text-gray-400 text-sm">Full record of your attendance</p>
+      <div className="flex justify-between items-center">
+        <h3 className="text-[#F1F5F9] font-black uppercase flex items-center gap-2 tracking-tight">
+          <CalendarIcon
+            className="w-5 h-5 text-[#00D4FF]"
+            strokeWidth={1.5}
+          />
+          {monthName} {today.getFullYear()}
+        </h3>
+        <div className="flex gap-4">
+          <div className="flex items-center gap-2">
+            <div className="w-3 h-3 bg-[#2A2D35] rounded-none border border-[#2A2D35]" />
+            <span className="text-[9px] text-[#64748B] font-bold uppercase tracking-widest">
+              Absent
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <div className="w-3 h-3 bg-[#00D4FF] rounded-none border border-[#00D4FF]" />
+            <span className="text-[9px] text-[#64748B] font-bold uppercase tracking-widest">
+              Present
+            </span>
+          </div>
         </div>
       </div>
 
-      {/* Summary */}
-      <div className="grid grid-cols-3 gap-4">
-        {[
-          { label: "Total Classes", value: stats.total, color: "text-white" },
-          { label: "Present", value: stats.present, color: "text-emerald-400" },
-          { label: "Percentage", value: `${percentage}%`, color: getAttendanceColor(percentage) },
-        ].map(({ label, value, color }) => (
-          <div key={label} className="bg-white/5 border border-white/10 rounded-2xl p-4 text-center">
-            <p className={`text-2xl font-black ${color}`}>{value}</p>
-            <p className="text-gray-500 text-xs mt-1">{label}</p>
-          </div>
-        ))}
-      </div>
+      {/* Calendar Grid */}
+      <div className="space-y-2">
+        {/* Day headers */}
+        <div className="grid grid-cols-7 gap-2 mb-2">
+          {["S", "M", "T", "W", "T", "F", "S"].map((d) => (
+            <div
+              key={d}
+              className="text-center text-[9px] font-black text-[#64748B] uppercase tracking-widest"
+            >
+              {d}
+            </div>
+          ))}
+        </div>
 
-      {/* Filter */}
-      <div className="flex items-center gap-2">
-        <Filter className="w-4 h-4 text-gray-500" />
-        {["all", "present", "absent"].map((f) => (
-          <button
-            key={f}
-            onClick={() => setFilter(f)}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold capitalize transition-all ${
-              filter === f
-                ? "bg-green-500/20 text-green-400 border border-green-500/30"
-                : "bg-white/5 text-gray-400 border border-white/10 hover:text-white"
-            }`}
-          >
-            {f}
-          </button>
-        ))}
-      </div>
+        {/* Days Grid */}
+        <div className="grid grid-cols-7 gap-2">
+          {[...Array(daysInMonth)].map((_, i) => {
+            const dateStr = new Date(
+              today.getFullYear(),
+              today.getMonth(),
+              i + 1
+            )
+              .toISOString()
+              .split("T")[0];
+            const isMarked = markedDates.includes(dateStr);
 
-      {/* Table */}
-      <div className="bg-white/5 backdrop-blur-sm border border-white/10 rounded-2xl overflow-hidden">
-        {loading ? (
-          <div className="py-12 flex justify-center"><Loader /></div>
-        ) : filtered.length === 0 ? (
-          <div className="py-12 text-center">
-            <History className="w-10 h-10 text-gray-600 mx-auto mb-3" />
-            <p className="text-gray-500">No records found</p>
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-white/10">
-                  {["#", "Subject", "Date", "Time", "Status"].map((h) => (
-                    <th key={h} className="text-left py-3 px-4 text-gray-400 font-medium text-xs uppercase tracking-wide">{h}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {filtered.map((rec, idx) => (
-                  <motion.tr
-                    key={rec._id || idx}
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    transition={{ delay: idx * 0.03 }}
-                    className="border-b border-white/5 hover:bg-white/5 transition-colors"
-                  >
-                    <td className="py-3 px-4 text-gray-500">{idx + 1}</td>
-                    <td className="py-3 px-4 text-white font-medium">{rec.subject?.name || "—"}</td>
-                    <td className="py-3 px-4 text-gray-400">{formatDate(rec.date || rec.createdAt)}</td>
-                    <td className="py-3 px-4 text-gray-400">{rec.time || "—"}</td>
-                    <td className="py-3 px-4">
-                      <span className={`px-2 py-1 rounded-full text-xs font-semibold border ${
-                        rec.status === "Absent"
-                          ? "bg-red-500/10 text-red-400 border-red-500/20"
-                          : "bg-emerald-500/10 text-emerald-400 border-emerald-500/20"
-                      }`}>
-                        {rec.status || "Present"}
-                      </span>
-                    </td>
-                  </motion.tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
+            return (
+              <motion.div
+                key={i}
+                initial={{ opacity: 0, scale: 0.8 }}
+                animate={{ opacity: 1, scale: 1 }}
+                transition={{ delay: i * 0.01 }}
+                className={`aspect-square rounded-sm flex items-center justify-center text-[10px] font-black border transition-all cursor-pointer ${
+                  isMarked
+                    ? "bg-[#00D4FF] border-[#00D4FF] text-[#0A0C10] shadow-[0_0_12px_rgba(0,212,255,0.4)] scale-105"
+                    : "bg-[#0A0C10] border-[#2A2D35] text-[#64748B] hover:border-[#00D4FF]/50"
+                }`}
+              >
+                {i + 1}
+              </motion.div>
+            );
+          })}
+        </div>
       </div>
     </div>
   );

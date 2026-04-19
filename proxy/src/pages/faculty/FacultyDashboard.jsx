@@ -1,169 +1,274 @@
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
-import { motion } from "framer-motion";
+import { motion, AnimatePresence } from "framer-motion";
 import {
-  QrCode, BarChart3, BookOpen, Users, Play,
-  ChevronRight, Sparkles, Calendar
+  QrCode, BookOpen, Users, Play,
+  Sparkles, Calendar, UserPlus, Search, Trash2, Database, Shield
 } from "lucide-react";
 import useAuthStore from "../../store/authStore";
-import DashboardCard from "../../components/DashboardCard";
 import Loader from "../../components/Loader";
 import { getFacultyClasses } from "../../services/attendanceService";
+import { facultyAPI } from "../../services/authService";
 import { formatDate } from "../../utils/helpers";
+import Modal from "../../components/Modal";
+import toast from "react-hot-toast";
 
 const FacultyDashboard = () => {
   const { user, token } = useAuthStore();
   const navigate = useNavigate();
+  
   const [classes, setClasses] = useState([]);
+  const [allStudents, setAllStudents] = useState([]); 
   const [loading, setLoading] = useState(true);
+  
+  const [selectedClass, setSelectedClass] = useState(null); 
+  const [roster, setRoster] = useState([]);
+  const [rosterLoading, setRosterLoading] = useState(false);
+  const [showAddModal, setShowAddModal] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
-  useEffect(() => {
-    getFacultyClasses(token)
-      .then((data) => setClasses(data.assignedClasses || []))
-      .catch(() => setClasses([]))
-      .finally(() => setLoading(false));
-  }, [token]);
+  useEffect(() => { loadInitialData(); }, [token]);
 
-  if (loading) return <Loader size="lg" text="Loading your classes..." />;
+  const loadInitialData = async () => {
+    setLoading(true);
+    try {
+      const [classesData, studentsData] = await Promise.all([
+        getFacultyClasses(token),
+        facultyAPI.getAllStudents(token)
+      ]);
+      setClasses(classesData.assignedClasses || []);
+      setAllStudents(studentsData.students || []);
+    } catch (err) {
+      toast.error("DATA_SYNC_FAILURE: CLOUD_UNREACHABLE");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleSelectClass = async (cls) => {
+    setSelectedClass(cls);
+    setRosterLoading(true);
+    try {
+      const data = await facultyAPI.getClassById(token, cls.classId);
+      setRoster(data.class?.students || []);
+    } catch (err) {
+      toast.error("ROSTER_FETCH_ERROR");
+    } finally {
+      setRosterLoading(false);
+    }
+  };
+
+  const handleEnrollStudent = async (studentId) => {
+    setIsSubmitting(true);
+    try {
+      await facultyAPI.addStudent(token, selectedClass.classId, studentId);
+      toast.success("ENTRY_INITIALIZED");
+      const data = await facultyAPI.getClassById(token, selectedClass.classId);
+      setRoster(data.class?.students || []);
+      const classesData = await getFacultyClasses(token);
+      setClasses(classesData.assignedClasses || []);
+    } catch (err) {
+      toast.error(err.message || "ENROLLMENT_DENIED");
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const filteredSearch = allStudents.filter(s => 
+    (s.name?.toLowerCase().includes(searchQuery.toLowerCase()) || 
+     s.rollNumber?.toLowerCase().includes(searchQuery.toLowerCase())) &&
+    !roster.some(existing => existing._id === s._id)
+  ).slice(0, 6);
+
+  if (loading) return <Loader size="lg" text="DECRYPTING_ACADEMIC_DATA..." />;
 
   const totalSubjects = classes.reduce((acc, c) => acc + (c.subjects?.length || 0), 0);
 
   return (
     <div className="space-y-8">
-      {/* Header */}
-      <motion.div initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }} className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+      {/* Header Block */}
+      <div className="flex flex-col md:flex-row justify-between items-start md:items-end gap-6">
         <div>
-          <h1 className="text-3xl font-black text-white">Faculty Dashboard</h1>
-          <p className="text-gray-400 mt-1">{formatDate(new Date())} • Dr. {user?.name}</p>
+          <h1 className="text-4xl font-black tracking-tighter uppercase leading-none text-[#F1F5F9]">
+            Faculty_<span className="text-[#00D4FF]">Hub</span>
+          </h1>
+          <p className="font-mono text-[#64748B] text-[10px] mt-2 tracking-[0.2em] uppercase font-bold">
+            {formatDate(new Date())} // AUTH_ID: PROF_{user?.name?.split(' ')[0].toUpperCase()}
+          </p>
         </div>
-        <motion.button
-          whileHover={{ scale: 1.03, y: -2 }}
-          whileTap={{ scale: 0.97 }}
+        <button
           onClick={() => navigate("/faculty/start-attendance")}
-          className="flex items-center gap-2 px-5 py-2.5 bg-gradient-to-r from-green-500 to-emerald-500 text-white font-bold rounded-xl shadow-lg shadow-green-500/20 hover:shadow-green-500/30 transition-all"
+          className="bg-[#00D4FF] text-[#0A0C10] px-8 py-3 font-black text-xs flex items-center gap-2 hover:brightness-110 transition-all rounded-sm tracking-widest"
         >
-          <Play className="w-4 h-4" />
-          Start Attendance
-        </motion.button>
-      </motion.div>
-
-      {/* Stats */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <DashboardCard title="Assigned Classes" value={classes.length} subtitle="Active this semester" icon={BookOpen} gradient="from-purple-500 to-pink-500" delay={0} />
-        <DashboardCard title="Total Subjects" value={totalSubjects} subtitle="Across all classes" icon={QrCode} gradient="from-green-500 to-emerald-500" delay={0.05} />
-        <DashboardCard title="Sessions Today" value={0} subtitle="Attendance sessions" icon={Calendar} gradient="from-cyan-500 to-blue-500" delay={0.1} />
-        <DashboardCard title="Total Students" value={classes.reduce((acc, c) => acc + (c.studentCount || 0), 0) || "—"} subtitle="Enrolled" icon={Users} gradient="from-orange-500 to-red-500" delay={0.15} />
+          <Play className="w-4 h-4 fill-current" /> EXECUTE_SESSION
+        </button>
       </div>
 
-      {/* Quick Actions */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+      {/* Tactical Stats Grid */}
+      <div className="grid grid-cols-1 md:grid-cols-4 gap-[1px] bg-[#2A2D35] border border-[#2A2D35]">
         {[
-          {
-            title: "Start Attendance Session",
-            description: "Generate a dynamic QR code and begin tracking attendance in real-time.",
-            icon: QrCode,
-            gradient: "from-green-500/20 to-emerald-500/10",
-            border: "border-green-500/30 hover:border-green-500/50",
-            iconColor: "text-green-400",
-            to: "/faculty/start-attendance",
-          },
-          {
-            title: "View Reports",
-            description: "Analyse attendance trends, view subject-wise data and export records.",
-            icon: BarChart3,
-            gradient: "from-blue-500/20 to-cyan-500/10",
-            border: "border-blue-500/30 hover:border-blue-500/50",
-            iconColor: "text-blue-400",
-            to: "/faculty/reports",
-          },
-        ].map(({ title, description, icon: Icon, gradient, border, iconColor, to }, i) => (
-          <motion.button
-            key={to}
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.2 + i * 0.05 }}
-            whileHover={{ y: -4 }}
-            onClick={() => navigate(to)}
-            className={`relative group p-6 bg-gradient-to-br ${gradient} border ${border} rounded-2xl transition-all duration-200 text-left overflow-hidden`}
-          >
-            <div className="absolute -top-6 -right-6 w-24 h-24 bg-white/5 rounded-full blur-2xl" />
-            <Icon className={`w-10 h-10 ${iconColor} mb-3`} />
-            <h3 className="text-white font-bold text-lg mb-1">{title}</h3>
-            <p className="text-gray-400 text-sm">{description}</p>
-            <ChevronRight className={`absolute right-5 top-1/2 -translate-y-1/2 w-5 h-5 ${iconColor} opacity-0 group-hover:opacity-100 transition-opacity`} />
-          </motion.button>
+          { label: "ACTIVE_CLASSES", val: classes.length, icon: BookOpen },
+          { label: "SUBJECT_NODES", val: totalSubjects, icon: QrCode },
+          { label: "DAILY_LOAD", val: 0, icon: Calendar },
+          { label: "TOTAL_ENROLLED", val: classes.reduce((acc, c) => acc + (c.studentCount || 0), 0), icon: Users },
+        ].map((stat, i) => (
+          <div key={i} className="bg-[#111318] p-6 group hover:bg-[#161920] transition-colors">
+            <div className="flex justify-between items-start mb-4">
+              <span className="font-mono text-[9px] font-bold text-[#64748B] tracking-widest uppercase">{stat.label}</span>
+              <stat.icon className="w-4 h-4 text-[#2A2D35] group-hover:text-[#00D4FF] transition-colors" />
+            </div>
+            <div className="text-3xl font-mono font-black text-[#F1F5F9]">{stat.val.toString().padStart(2, '0')}</div>
+          </div>
         ))}
       </div>
 
-      {/* Assigned Classes */}
-      <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.3 }}
-        className="bg-white/5 backdrop-blur-sm border border-white/10 rounded-2xl p-6"
-      >
-        <div className="flex items-center justify-between mb-5">
-          <h2 className="text-lg font-bold text-white flex items-center gap-2">
-            <BookOpen className="w-5 h-5 text-purple-400" />
-            Your Assigned Classes
-          </h2>
-          <span className="text-xs text-gray-500 bg-white/5 px-2 py-1 rounded-lg border border-white/10">
-            {classes.length} class{classes.length !== 1 ? "es" : ""}
-          </span>
-        </div>
-
-        {classes.length === 0 ? (
-          <div className="text-center py-10">
-            <BookOpen className="w-10 h-10 text-gray-600 mx-auto mb-3" />
-            <p className="text-gray-500">No classes assigned yet.</p>
-            <p className="text-gray-600 text-sm">Contact the admin to get classes assigned.</p>
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-8">
+        {/* SIDEBAR: CLASS NODES */}
+        <div className="xl:col-span-4 space-y-4">
+          <div className="flex items-center gap-2 px-2">
+            <Database className="w-3 h-3 text-[#00D4FF]" />
+            <h2 className="text-[10px] font-black text-[#64748B] uppercase tracking-[0.2em]">Assigned_Nodes</h2>
           </div>
-        ) : (
-          <div className="space-y-3">
-            {classes.map((cls, idx) => (
-              <motion.div
+          <div className="space-y-[1px] bg-[#2A2D35] border border-[#2A2D35]">
+            {classes.map((cls) => (
+              <button
                 key={cls.classId}
-                initial={{ opacity: 0, x: -20 }}
-                animate={{ opacity: 1, x: 0 }}
-                transition={{ delay: 0.35 + idx * 0.05 }}
-                className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 p-4 bg-white/5 border border-white/10 rounded-xl hover:border-white/20 transition-colors"
+                onClick={() => handleSelectClass(cls)}
+                className={`w-full p-5 transition-all text-left flex items-center justify-between group ${
+                  selectedClass?.classId === cls.classId 
+                  ? "bg-[#00D4FF]/10 border-l-2 border-l-[#00D4FF]" 
+                  : "bg-[#111318] hover:bg-[#161920]"
+                }`}
               >
                 <div>
-                  <p className="text-white font-semibold">{cls.className}</p>
-                  <div className="flex flex-wrap gap-1.5 mt-1.5">
-                    {cls.subjects?.map((sub) => (
-                      <span key={sub._id} className="text-xs text-purple-300 bg-purple-500/10 border border-purple-500/20 px-2 py-0.5 rounded-full">
-                        {sub.name}
-                      </span>
+                  <p className={`font-black uppercase text-xs tracking-tighter ${selectedClass?.classId === cls.classId ? "text-[#00D4FF]" : "text-[#F1F5F9]"}`}>{cls.className}</p>
+                  <div className="flex gap-1 mt-2">
+                    {cls.subjects?.map(s => (
+                      <span key={s._id} className="text-[8px] font-mono font-bold text-[#64748B] bg-[#0A0C10] px-2 py-0.5 border border-[#2A2D35]">{s.code}</span>
                     ))}
                   </div>
                 </div>
-                <button
-                  onClick={() => navigate("/faculty/start-attendance", { state: { preselect: cls } })}
-                  className="flex items-center gap-1.5 px-3 py-1.5 bg-green-500/10 border border-green-500/20 rounded-lg text-green-400 text-sm font-semibold hover:bg-green-500/20 transition-colors flex-shrink-0"
-                >
-                  <Play className="w-3.5 h-3.5" />
-                  Start Session
-                </button>
-              </motion.div>
+                <div className="text-right">
+                   <p className="text-xl font-mono font-black text-[#F1F5F9] leading-none">{cls.studentCount}</p>
+                   <p className="text-[8px] text-[#334155] font-bold uppercase tracking-widest">Enrolled</p>
+                </div>
+              </button>
             ))}
           </div>
-        )}
-      </motion.div>
+        </div>
 
-      {/* Tip banner */}
-      <motion.div
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        transition={{ delay: 0.45 }}
-        className="flex items-start gap-3 px-5 py-4 bg-gradient-to-r from-green-500/10 to-emerald-500/5 border border-green-500/20 rounded-2xl"
-      >
-        <Sparkles className="w-5 h-5 text-green-400 flex-shrink-0 mt-0.5" />
-        <p className="text-sm text-gray-400">
-          <span className="text-green-400 font-semibold">Pro tip: </span>
-          Display the QR code on your projector and it will automatically refresh every 20 seconds to prevent proxy attendance.
-        </p>
-      </motion.div>
+        {/* MAIN: ROSTER MONITOR */}
+        <div className="xl:col-span-8">
+          <AnimatePresence mode="wait">
+            {selectedClass ? (
+              <motion.div 
+                key={selectedClass.classId} 
+                initial={{ opacity: 0, y: 10 }} 
+                animate={{ opacity: 1, y: 0 }} 
+                exit={{ opacity: 0, y: -10 }} 
+                className="bg-[#111318] border border-[#2A2D35] flex flex-col min-h-[520px]"
+              >
+                {/* Roster Header */}
+                <div className="p-6 border-b border-[#2A2D35] bg-[#0A0C10] flex flex-col md:flex-row md:items-center justify-between gap-4">
+                  <div>
+                    <h2 className="text-xl font-black text-[#F1F5F9] uppercase tracking-tighter">{selectedClass.className}</h2>
+                    <div className="flex items-center gap-2 mt-1">
+                      <div className="w-1.5 h-1.5 bg-[#00D4FF] animate-pulse"></div>
+                      <p className="text-[#00D4FF] text-[9px] font-black uppercase tracking-widest">Live_Roster_Management</p>
+                    </div>
+                  </div>
+                  <button onClick={() => setShowAddModal(true)} className="flex items-center gap-2 px-5 py-2.5 bg-[#111318] border border-[#2A2D35] hover:border-[#00D4FF] text-[#F1F5F9] text-[10px] font-black uppercase tracking-widest transition-all">
+                    <UserPlus className="w-3.5 h-3.5 text-[#00D4FF]" /> Enroll_Student
+                  </button>
+                </div>
+
+                {/* Table Layout for Roster */}
+                <div className="flex-1 p-0">
+                  {rosterLoading ? (
+                    <div className="h-64 flex items-center justify-center"><Loader size="md" /></div>
+                  ) : roster.length === 0 ? (
+                    <div className="py-24 text-center">
+                      <Users className="w-12 h-12 text-[#2A2D35] mx-auto mb-4" />
+                      <p className="text-[#334155] font-black uppercase text-[10px] tracking-[0.3em]">No_Students_Linked_to_Node</p>
+                    </div>
+                  ) : (
+                    <table className="w-full text-left">
+                      <thead className="bg-[#161920] border-b border-[#2A2D35]">
+                        <tr>
+                          <th className="py-3 px-6 font-mono text-[9px] text-[#64748B] uppercase tracking-widest">Roll_ID</th>
+                          <th className="py-3 px-6 font-mono text-[9px] text-[#64748B] uppercase tracking-widest">Identity_Name</th>
+                          <th className="py-3 px-6 text-right font-mono text-[9px] text-[#64748B] uppercase tracking-widest">Status</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {roster.map(student => (
+                          <tr key={student._id} className="border-b border-[#2A2D35]/30 hover:bg-[#00D4FF]/5 group transition-colors">
+                            <td className="py-4 px-6 font-mono text-xs text-[#00D4FF]">{student.rollNumber}</td>
+                            <td className="py-4 px-6 text-xs font-bold text-[#F1F5F9] uppercase">{student.name}</td>
+                            <td className="py-4 px-6 text-right">
+                              <button className="p-2 text-[#334155] hover:text-red-500 opacity-0 group-hover:opacity-100 transition-all">
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  )}
+                </div>
+              </motion.div>
+            ) : (
+              <div className="h-full min-h-[520px] flex flex-col items-center justify-center bg-[#111318] border border-[#2A2D35] border-dashed">
+                <Shield className="w-12 h-12 text-[#2A2D35] mb-6 opacity-20" />
+                <p className="text-[#334155] font-black uppercase text-[10px] tracking-[0.4em]">Awaiting_Node_Selection</p>
+              </div>
+            )}
+          </AnimatePresence>
+        </div>
+      </div>
+
+      {/* SEARCH & ENROLL MODAL */}
+      <Modal isOpen={showAddModal} onClose={() => { setShowAddModal(false); setSearchQuery(""); }} title="Global_Identity_Search">
+        <div className="space-y-6">
+          <div className="relative">
+            <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-[#334155]" />
+            <input 
+              type="text" 
+              placeholder="SEARCH_BY_NAME_OR_ROLL..." 
+              className="w-full bg-[#0A0C10] border border-[#2A2D35] pl-12 pr-4 py-4 text-xs font-mono text-[#F1F5F9] focus:border-[#00D4FF] outline-none transition-all" 
+              value={searchQuery} 
+              onChange={(e) => setSearchQuery(e.target.value)} 
+              autoFocus 
+            />
+          </div>
+
+          <div className="space-y-1 min-h-[300px]">
+            <p className="text-[9px] font-black text-[#64748B] uppercase tracking-[0.3em] mb-4 px-1">Search_Results</p>
+            {searchQuery.length < 2 ? (
+              <div className="py-20 text-center text-[#334155] font-bold uppercase text-[9px] tracking-widest italic opacity-50">Enter system query...</div>
+            ) : filteredSearch.length === 0 ? (
+              <div className="py-20 text-center text-[#334155] font-bold uppercase text-[9px] tracking-widest italic opacity-50">Zero records found</div>
+            ) : (
+              filteredSearch.map(student => (
+                <div key={student._id} className="flex items-center justify-between p-4 bg-[#0A0C10] border border-[#2A2D35] hover:border-[#00D4FF]/40 transition-all group">
+                  <div>
+                    <p className="text-[#F1F5F9] text-xs font-bold uppercase">{student.name}</p>
+                    <p className="text-[9px] text-[#64748B] font-mono uppercase mt-1">{student.rollNumber} // {student.department}</p>
+                  </div>
+                  <button 
+                    disabled={isSubmitting} 
+                    onClick={() => handleEnrollStudent(student._id)} 
+                    className="px-4 py-2 bg-[#00D4FF] text-[#0A0C10] text-[9px] font-black uppercase tracking-widest hover:brightness-110 transition-all"
+                  >
+                    LINK_ID
+                  </button>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 };

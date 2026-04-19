@@ -40,13 +40,15 @@ export const useSocket = () => {
     socketRef.current?.emit("start-attendance", { sessionId });
   }, []);
 
-  const onQRUpdate = useCallback((cb) => {
-    socketRef.current?.on("update-qr", cb);
+const onQRUpdate = useCallback((cb) => {
+    socketRef.current?.on("qr-refresh", cb); 
   }, []);
 
   const onAttendanceMarked = useCallback((cb) => {
     socketRef.current?.on("attendance-marked", cb);
   }, []);
+
+
 
   const off = useCallback((event) => {
     socketRef.current?.off(event);

@@ -116,6 +116,12 @@ export const adminAPI = {
 
   getReports:     (token) =>
     fetch(`${API_URL}/admin/reports`, { headers: buildHeaders(token) }).then(handleResponse),
+  enrollStudent: (token, classId, studentId) =>
+    fetch(`${API_URL}/admin/classes/${classId}/enroll`, {
+      method: "POST",
+      headers: buildHeaders(token),
+      body: JSON.stringify({ studentId }),
+    }).then(handleResponse),
 };
 
 // ─── Faculty ──────────────────────────────────────────────────────────────────
@@ -131,10 +137,12 @@ export const facultyAPI = {
     fetch(`${API_URL}/faculty/my-classes/${id}`, { method: "PUT", headers: buildHeaders(token), body: JSON.stringify(body) }).then(handleResponse),
   deleteClass:    (token, id) =>
     fetch(`${API_URL}/faculty/my-classes/${id}`, { method: "DELETE", headers: buildHeaders(token) }).then(handleResponse),
-  addStudent:     (token, classId, studentId) =>
-    fetch(`${API_URL}/faculty/my-classes/${classId}/students`, { method: "POST", headers: buildHeaders(token), body: JSON.stringify({ studentId }) }).then(handleResponse),
-  removeStudent:  (token, classId, studentId) =>
-    fetch(`${API_URL}/faculty/my-classes/${classId}/students/${studentId}`, { method: "DELETE", headers: buildHeaders(token) }).then(handleResponse),
+
+  removeStudentFromSession: (token, sessionId, studentId) =>
+    fetch(`${API_URL}/faculty/session/${sessionId}/student/${studentId}`, { 
+      method: "DELETE", 
+      headers: buildHeaders(token) 
+    }).then(handleResponse),
 
   getSubjects:    (token) =>
     fetch(`${API_URL}/faculty/subjects`, { headers: buildHeaders(token) }).then(handleResponse),
@@ -149,7 +157,14 @@ export const facultyAPI = {
     fetch(`${API_URL}/faculty/sessions`, { headers: buildHeaders(token) }).then(handleResponse),
   getReports:     (token) =>
     fetch(`${API_URL}/faculty/reports`, { headers: buildHeaders(token) }).then(handleResponse),
+  addStudent: (token, classId, studentId) =>
+    fetch(`${API_URL}/faculty/my-classes/${classId}/students`, {
+      method: "POST",
+      headers: buildHeaders(token),
+      body: JSON.stringify({ studentId }),
+    }).then(handleResponse),
 };
+
 
 // ─── Student ──────────────────────────────────────────────────────────────────
 

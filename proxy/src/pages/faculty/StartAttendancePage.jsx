@@ -1,218 +1,170 @@
 import { useState, useEffect } from "react";
-import { useNavigate, useLocation } from "react-router-dom";
-import { motion } from "framer-motion";
-import { Play, ArrowLeft, BookOpen, Users, Loader2 } from "lucide-react";
+import { useNavigate } from "react-router-dom";
+import { motion, AnimatePresence } from "framer-motion"; // Added AnimatePresence here
+import { Play, Activity, Target, Zap } from "lucide-react";
 import useAuthStore from "../../store/authStore";
 import useAttendanceStore from "../../store/attendanceStore";
-import { getFacultyClasses, startAttendanceSession } from "../../services/attendanceService";
+import { facultyAPI } from "../../services/authService";
 import toast from "react-hot-toast";
 
 const StartAttendancePage = () => {
   const { token } = useAuthStore();
-  const { startSession } = useAttendanceStore();
+  const { startSession, isSessionActive } = useAttendanceStore();
   const navigate = useNavigate();
-  const location = useLocation();
-  const preselect = location.state?.preselect;
 
-  const [classes, setClasses] = useState([]);
+  const [assignedClasses, setAssignedClasses] = useState([]);
   const [selectedClass, setSelectedClass] = useState(null);
-  const [selectedSubject, setSelectedSubject] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [starting, setStarting] = useState(false);
+  const [selectedSubject, setSelectedSubject] = useState("");
+  const [loading, setLoading] = useState(false);
+
+  // GUARD: If a session is already active, jump straight to the Live View
+  useEffect(() => {
+    if (isSessionActive) {
+      navigate("/faculty/session");
+    }
+  }, [isSessionActive, navigate]);
 
   useEffect(() => {
-    getFacultyClasses(token)
-      .then((data) => {
-        const list = data.assignedClasses || [];
-        setClasses(list);
-        if (preselect) {
-          const found = list.find((c) => c.classId === preselect.classId);
-          if (found) setSelectedClass(found);
-        }
-      })
-      .catch(() => toast.error("Failed to load classes"))
-      .finally(() => setLoading(false));
+    if (token) {
+      facultyAPI.getMyClasses(token)
+        .then(res => setAssignedClasses(res.assignedClasses))
+        .catch(() => toast.error("SYNC_ERROR: CLASS_RETRIEVAL_FAILED"));
+    }
   }, [token]);
 
-  // Auto-select subject when class changes to a single subject
-  useEffect(() => {
-    if (selectedClass?.subjects?.length === 1) {
-      setSelectedSubject(selectedClass.subjects[0]);
-    } else {
-      setSelectedSubject(null);
-    }
-  }, [selectedClass]);
-
   const handleStart = async () => {
-    if (!selectedClass || !selectedSubject) {
-      toast.error("Please select a class and subject.");
-      return;
-    }
-    setStarting(true);
+    if (!selectedClass || !selectedSubject) return toast.error("MISSING_PARAMETER: SELECT_ALL_NODES");
+
+    setLoading(true);
     try {
-      const data = await startAttendanceSession(
-        selectedClass.classId,
-        selectedSubject._id,
-        token
-      );
-      startSession({
-        sessionId: data.sessionId,
+      const res = await facultyAPI.startSession(token, {
         classId: selectedClass.classId,
-        className: selectedClass.className,
-        subjectId: selectedSubject._id,
-        subjectName: selectedSubject.name,
-        startTime: new Date().toISOString(),
+        subjectId: selectedSubject
       });
-      toast.success("Session started! Opening QR display...");
+
+      // Update Global Store with persistence
+      startSession({
+        sessionId: res.session._id,
+        className: selectedClass.className,
+        subjectName: selectedClass.subjects.find(s => s._id === selectedSubject)?.name,
+        startTime: res.session.startTime
+      });
+
+      toast.success("BROADCAST_INITIALIZED");
       navigate("/faculty/session");
     } catch (err) {
-      toast.error(err.message || "Failed to start session.");
+      toast.error(err.message || "UPLINK_FAILURE: SESSION_FAILED");
     } finally {
-      setStarting(false);
+      setLoading(false);
     }
   };
 
   return (
-    <div className="max-w-2xl mx-auto space-y-6">
-      {/* Header */}
-      <div className="flex items-center gap-3">
-        <button
-          onClick={() => navigate(-1)}
-          className="w-9 h-9 flex items-center justify-center rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-gray-400 hover:text-white transition-colors"
-        >
-          <ArrowLeft className="w-4 h-4" />
-        </button>
-        <div>
-          <h1 className="text-2xl font-black text-white">Start Attendance</h1>
-          <p className="text-gray-400 text-sm">Select a class and subject to begin</p>
+    <div className="max-w-xl mx-auto mt-10">
+      <div className="bg-[#111318] border border-[#2A2D35] overflow-hidden">
+        {/* Tactical Header */}
+        <div className="bg-[#0A0C10] border-b border-[#2A2D35] p-6 flex items-center justify-between">
+          <div>
+            <div className="flex items-center gap-2 mb-1">
+              <Activity className="w-3 h-3 text-[#00D4FF]" />
+              <span className="font-mono text-[9px] font-bold text-[#64748B] uppercase tracking-[0.3em]">Protocol // session_init</span>
+            </div>
+            <h2 className="text-2xl font-black text-[#F1F5F9] tracking-tighter uppercase leading-none">Initialize_Session</h2>
+          </div>
+          <div className="flex gap-1">
+            <div className="w-1 h-4 bg-[#2A2D35]"></div>
+            <div className="w-1 h-4 bg-[#00D4FF]"></div>
+          </div>
+        </div>
+
+        {/* Configuration Body */}
+        <div className="p-8 space-y-8">
+          {/* Class Selection */}
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <label className="font-mono text-[10px] font-bold text-[#64748B] uppercase tracking-widest">01. Target_Class_Node</label>
+              <Target className="w-3 h-3 text-[#334155]" />
+            </div>
+            <div className="relative group">
+              <select
+                className="w-full bg-[#0A0C10] border border-[#2A2D35] p-4 text-xs font-mono text-[#F1F5F9] outline-none focus:border-[#00D4FF] appearance-none cursor-pointer group-hover:bg-[#161920] transition-all"
+                onChange={(e) => {
+                  const cls = assignedClasses.find(c => c.classId === e.target.value);
+                  setSelectedClass(cls);
+                  setSelectedSubject("");
+                }}
+              >
+                <option value="">SELECT_CLASSROOM_UPLINK...</option>
+                {assignedClasses.map(c => (
+                  <option key={c.classId} value={c.classId} className="bg-[#111318]">
+                    {c.className.toUpperCase()}
+                  </option>
+                ))}
+              </select>
+              <div className="absolute right-4 top-1/2 -translate-y-1/2 pointer-events-none text-[#334155] group-hover:text-[#00D4FF]">
+                <Zap className="w-3 h-3 fill-current" />
+              </div>
+            </div>
+          </div>
+
+          {/* Subject Selection */}
+          <AnimatePresence>
+            {selectedClass && (
+              <motion.div 
+                initial={{ opacity: 0, height: 0 }} 
+                animate={{ opacity: 1, height: "auto" }} 
+                exit={{ opacity: 0, height: 0 }}
+                className="space-y-3 overflow-hidden"
+              >
+                <div className="flex items-center justify-between">
+                  <label className="font-mono text-[10px] font-bold text-[#64748B] uppercase tracking-widest">02. Operational_Subject</label>
+                  <Activity className="w-3 h-3 text-[#334155]" />
+                </div>
+                <div className="relative group">
+                  <select
+                    className="w-full bg-[#0A0C10] border border-[#2A2D35] p-4 text-xs font-mono text-[#F1F5F9] outline-none focus:border-[#00D4FF] appearance-none cursor-pointer group-hover:bg-[#161920] transition-all"
+                    value={selectedSubject}
+                    onChange={(e) => setSelectedSubject(e.target.value)}
+                  >
+                    <option value="">SELECT_CURRENT_LECTURE...</option>
+                    {selectedClass.subjects?.map(s => (
+                      <option key={s._id} value={s._id} className="bg-[#111318]">
+                        {s.name.toUpperCase()} ({s.code})
+                      </option>
+                    ))}
+                  </select>
+                  <div className="absolute right-4 top-1/2 -translate-y-1/2 pointer-events-none text-[#334155] group-hover:text-[#00D4FF]">
+                    <Zap className="w-3 h-3 fill-current" />
+                  </div>
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+
+          {/* Execution Button */}
+          <div className="pt-4">
+            <button
+              onClick={handleStart}
+              disabled={loading || !selectedSubject}
+              className="w-full bg-[#00D4FF] text-[#0A0C10] py-4 px-6 font-black text-xs uppercase tracking-[0.2em] flex items-center justify-center gap-3 hover:brightness-110 active:scale-[0.99] transition-all disabled:opacity-20 group"
+            >
+              {loading ? (
+                "GENERATING_HASH..."
+              ) : (
+                <>
+                  <Play className="w-4 h-4 fill-current transition-transform group-hover:scale-110" /> 
+                  Broadcast_Live_QR
+                </>
+              )}
+            </button>
+            <div className="mt-4 flex justify-between items-center opacity-30">
+              <div className="h-[1px] flex-1 bg-[#334155]"></div>
+              <span className="font-mono text-[8px] px-3 text-[#64748B]">SECURE_UPLINK_READY</span>
+              <div className="h-[1px] flex-1 bg-[#334155]"></div>
+            </div>
+          </div>
         </div>
       </div>
-
-      {/* Step 1: Select Class */}
-      <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        className="bg-white/5 backdrop-blur-sm border border-white/10 rounded-2xl p-6 space-y-4"
-      >
-        <div className="flex items-center gap-3 mb-2">
-          <div className="w-7 h-7 bg-gradient-to-br from-green-500 to-emerald-600 rounded-lg flex items-center justify-center text-white text-xs font-bold">1</div>
-          <h2 className="text-white font-semibold flex items-center gap-2">
-            <Users className="w-4 h-4 text-green-400" />
-            Select Class
-          </h2>
-        </div>
-
-        {loading ? (
-          <div className="flex items-center gap-3 py-4">
-            <Loader2 className="w-5 h-5 text-green-400 animate-spin" />
-            <span className="text-gray-400 text-sm">Loading classes...</span>
-          </div>
-        ) : classes.length === 0 ? (
-          <p className="text-gray-500 text-sm py-4 text-center">
-            No classes assigned. Contact admin.
-          </p>
-        ) : (
-          <div className="grid grid-cols-1 gap-2">
-            {classes.map((cls) => (
-              <button
-                key={cls.classId}
-                onClick={() => setSelectedClass(cls)}
-                className={`w-full text-left p-4 rounded-xl border transition-all duration-150 ${
-                  selectedClass?.classId === cls.classId
-                    ? "bg-green-500/15 border-green-500/40 text-white"
-                    : "bg-white/5 border-white/10 text-gray-300 hover:border-white/25 hover:text-white"
-                }`}
-              >
-                <p className="font-semibold">{cls.className}</p>
-                <p className="text-xs text-gray-500 mt-0.5">
-                  {cls.subjects?.length} subject{cls.subjects?.length !== 1 ? "s" : ""}
-                </p>
-              </button>
-            ))}
-          </div>
-        )}
-      </motion.div>
-
-      {/* Step 2: Select Subject */}
-      <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.05 }}
-        className={`bg-white/5 backdrop-blur-sm border rounded-2xl p-6 space-y-4 transition-all ${
-          selectedClass ? "border-white/10 opacity-100" : "border-white/5 opacity-50 pointer-events-none"
-        }`}
-      >
-        <div className="flex items-center gap-3 mb-2">
-          <div className={`w-7 h-7 rounded-lg flex items-center justify-center text-white text-xs font-bold ${selectedClass ? "bg-gradient-to-br from-green-500 to-emerald-600" : "bg-gray-700"}`}>2</div>
-          <h2 className="text-white font-semibold flex items-center gap-2">
-            <BookOpen className="w-4 h-4 text-green-400" />
-            Select Subject
-          </h2>
-        </div>
-
-        {selectedClass ? (
-          <div className="grid grid-cols-1 gap-2">
-            {selectedClass.subjects?.map((sub) => (
-              <button
-                key={sub._id}
-                onClick={() => setSelectedSubject(sub)}
-                className={`w-full text-left p-4 rounded-xl border transition-all duration-150 ${
-                  selectedSubject?._id === sub._id
-                    ? "bg-purple-500/15 border-purple-500/40 text-white"
-                    : "bg-white/5 border-white/10 text-gray-300 hover:border-white/25 hover:text-white"
-                }`}
-              >
-                <p className="font-semibold">{sub.name}</p>
-                <p className="text-xs text-gray-500 mt-0.5">{sub.code}</p>
-              </button>
-            ))}
-          </div>
-        ) : (
-          <p className="text-gray-600 text-sm py-2">Select a class first</p>
-        )}
-      </motion.div>
-
-      {/* Summary + Start */}
-      {selectedClass && selectedSubject && (
-        <motion.div
-          initial={{ opacity: 0, scale: 0.96 }}
-          animate={{ opacity: 1, scale: 1 }}
-          className="bg-gradient-to-br from-green-500/10 to-emerald-500/5 border border-green-500/25 rounded-2xl p-6"
-        >
-          <h3 className="text-white font-semibold mb-3">Session Summary</h3>
-          <div className="space-y-2 mb-5">
-            {[
-              { label: "Class", value: selectedClass.className },
-              { label: "Subject", value: `${selectedSubject.name} (${selectedSubject.code})` },
-              { label: "QR Refresh", value: "Every 20 seconds" },
-            ].map(({ label, value }) => (
-              <div key={label} className="flex justify-between text-sm">
-                <span className="text-gray-400">{label}</span>
-                <span className="text-white font-medium">{value}</span>
-              </div>
-            ))}
-          </div>
-          <motion.button
-            whileHover={{ scale: 1.02, y: -1 }}
-            whileTap={{ scale: 0.97 }}
-            onClick={handleStart}
-            disabled={starting}
-            className="w-full py-3.5 bg-gradient-to-r from-green-500 to-emerald-500 text-white font-bold rounded-xl flex items-center justify-center gap-2 shadow-lg shadow-green-500/20 disabled:opacity-70 disabled:cursor-not-allowed"
-          >
-            {starting ? (
-              <>
-                <Loader2 className="w-5 h-5 animate-spin" />
-                Starting Session...
-              </>
-            ) : (
-              <>
-                <Play className="w-5 h-5" />
-                Start Session & Show QR
-              </>
-            )}
-          </motion.button>
-        </motion.div>
-      )}
     </div>
   );
 };

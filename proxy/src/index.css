@@ -11,14 +11,57 @@
     font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
     -webkit-font-smoothing: antialiased;
   }
+
+  .custom-scrollbar::-webkit-scrollbar {
+  width: 5px;
+}
+.custom-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+.custom-scrollbar::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 10px;
+}
+
+
+/* Tactical Form Overrides */
+.tactical-form-container label {
+  @apply font-['JetBrains_Mono'] text-[9px] font-bold text-[#859398] tracking-[0.2em] uppercase mb-2 block;
+}
+
+.tactical-form-container input, 
+.tactical-form-container select {
+  @apply w-full bg-[#0C0E12] border border-[#3C494E] px-4 py-3 text-xs font-['JetBrains_Mono'] text-[#B4EBFF] rounded-none outline-none transition-all;
+}
+
+.tactical-form-container input:focus, 
+.tactical-form-container select:focus {
+  @apply border-[#00D4FF] ring-0;
+}
+
+.tactical-form-container button[type="submit"] {
+  @apply w-full py-4 bg-[#00D4FF] text-[#003642] font-black text-xs uppercase tracking-[0.2em] rounded-none hover:brightness-110 transition-all mt-4;
+}
+
+/* Zebra Striping with Precision */
+tbody tr:nth-child(even) {
+  background-color: rgba(255, 255, 255, 0.02);
+}
   ::-webkit-scrollbar { width: 6px; }
   ::-webkit-scrollbar-track { background: rgba(255,255,255,0.05); }
   ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.15); border-radius: 3px; }
   ::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.25); }
 }
 
+
+
 /* html5-qrcode overrides */
 #qr-reader { border: none !important; }
 #qr-reader__scan_region { border: none !important; }
 #qr-reader video { border-radius: 1rem; }
 #qr-reader__dashboard { display: none !important; }
+
+/* Increase normal (non-heading) page text readability */
+.page-font-boost :is(p, span, label, td, th, button, input, select, textarea, a, li, small) {
+  font-size: calc(100% + 2px);
+}

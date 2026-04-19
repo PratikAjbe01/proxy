@@ -3,7 +3,7 @@ import QRCode from "react-qr-code";
 import { RefreshCw } from "lucide-react";
 import { useState, useEffect } from "react";
 
-const QR_REFRESH_MS = 20000;
+const QR_REFRESH_MS = 15000;
 
 const QRCodeDisplay = ({ sessionId, qrToken }) => {
   const [refreshProgress, setRefreshProgress] = useState(100);

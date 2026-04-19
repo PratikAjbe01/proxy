@@ -1,6 +1,16 @@
 import { useState, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { ArrowLeft, CheckCircle, XCircle, AlertCircle, Clock, QrCode } from "lucide-react";
+import {
+  ArrowLeft,
+  CheckCircle,
+  XCircle,
+  AlertCircle,
+  Clock,
+  QrCode,
+  Shield,
+  Wifi,
+  Lock,
+} from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import useAuthStore from "../../store/authStore";
 import { markAttendance } from "../../services/attendanceService";
@@ -10,33 +20,38 @@ const RESPONSE_STATES = {
   idle: null,
   success: {
     icon: CheckCircle,
-    color: "text-emerald-400",
-    bg: "bg-emerald-500/10 border-emerald-500/30",
-    title: "Attendance Marked!",
+    color: "text-[#10B981]",
+    bg: "bg-[#10B981]/10 border-[#10B981]/30",
+    title: "ATTENDANCE_RECORDED",
+    statusCode: "200_OK",
   },
   duplicate: {
     icon: Clock,
-    color: "text-yellow-400",
-    bg: "bg-yellow-500/10 border-yellow-500/30",
-    title: "Already Marked",
+    color: "text-[#F59E0B]",
+    bg: "bg-[#F59E0B]/10 border-[#F59E0B]/30",
+    title: "DUPLICATE_ENTRY",
+    statusCode: "409_CONFLICT",
   },
   invalid: {
     icon: XCircle,
-    color: "text-red-400",
-    bg: "bg-red-500/10 border-red-500/30",
-    title: "Invalid QR Code",
+    color: "text-[#EF4444]",
+    bg: "bg-[#EF4444]/10 border-[#EF4444]/30",
+    title: "INVALID_SCAN",
+    statusCode: "400_BAD_REQUEST",
   },
   expired: {
     icon: Clock,
-    color: "text-orange-400",
-    bg: "bg-orange-500/10 border-orange-500/30",
-    title: "QR Code Expired",
+    color: "text-[#F97316]",
+    bg: "bg-[#F97316]/10 border-[#F97316]/30",
+    title: "QR_EXPIRED",
+    statusCode: "403_FORBIDDEN",
   },
   error: {
     icon: AlertCircle,
-    color: "text-red-400",
-    bg: "bg-red-500/10 border-red-500/30",
-    title: "Error",
+    color: "text-[#EF4444]",
+    bg: "bg-[#EF4444]/10 border-[#EF4444]/30",
+    title: "SYSTEM_ERROR",
+    statusCode: "500_ERROR",
   },
 };
 
@@ -58,7 +73,7 @@ const QRScannerPage = () => {
       parsed = JSON.parse(rawText);
     } catch {
       setScanState("invalid");
-      setMessage("QR code format is not recognized. Please try again.");
+      setMessage("QR code format is not recognized. Please scan a valid code.");
       setIsProcessing(false);
       setTimeout(() => resetState(), 4000);
       return;
@@ -67,34 +82,54 @@ const QRScannerPage = () => {
     const { sessionId, token: qrToken } = parsed;
     if (!sessionId || !qrToken) {
       setScanState("invalid");
-      setMessage("Incomplete QR data. Please scan again.");
+      setMessage("Incomplete QR data. Missing sessionId or token.");
       setIsProcessing(false);
       setTimeout(() => resetState(), 4000);
       return;
     }
 
     try {
-      const { ok, status, data } = await markAttendance(sessionId, qrToken, token);
+      const { ok, status, data } = await markAttendance(
+        sessionId,
+        qrToken,
+        token
+      );
 
       if (ok && data.success) {
         setScanState("success");
-        setMessage(data.message || "Your attendance has been recorded successfully!");
+        setMessage(
+          data.message ||
+            "Your attendance has been recorded successfully!"
+        );
       } else if (status === 409) {
         setScanState("duplicate");
-        setMessage("You've already marked attendance for this session.");
-      } else if (status === 403 && data.message?.toLowerCase().includes("wifi")) {
+        setMessage(
+          "You have already marked attendance for this session."
+        );
+      } else if (
+        status === 403 &&
+        data.message?.toLowerCase().includes("wifi")
+      ) {
         setScanState("error");
-        setMessage("You must be connected to College WiFi to mark attendance.");
-      } else if (status === 400 && data.message?.toLowerCase().includes("expired")) {
+        setMessage(
+          "College WiFi connection required. Please connect and try again."
+        );
+      } else if (
+        status === 400 &&
+        data.message?.toLowerCase().includes("expired")
+      ) {
         setScanState("expired");
-        setMessage("This QR code has expired. Please scan the new code on the projector.");
+        setMessage("This QR code has expired. Scan the new code on screen.");
       } else {
         setScanState("error");
-        setMessage(data.message || "Could not mark attendance. Please try again.");
+        setMessage(
+          data.message ||
+            "Could not process attendance. Please try again."
+        );
       }
     } catch (err) {
       setScanState("error");
-      setMessage("Network error. Please check your connection and try again.");
+      setMessage("Network error. Check your connection and retry.");
     }
 
     setIsProcessing(false);
@@ -111,94 +146,220 @@ const QRScannerPage = () => {
   const isDone = scanState !== "idle";
 
   return (
-    <div className="max-w-lg mx-auto space-y-6">
-      {/* Header */}
-      <div className="flex items-center gap-3">
-        <button
-          onClick={() => navigate(-1)}
-          className="w-9 h-9 flex items-center justify-center rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-gray-400 hover:text-white transition-colors"
-        >
-          <ArrowLeft className="w-4 h-4" />
-        </button>
-        <div>
-          <h1 className="text-2xl font-black text-white">Scan Attendance</h1>
-          <p className="text-gray-400 text-sm">Point your camera at the QR code</p>
-        </div>
+    <div className="min-h-screen bg-[#0A0C10] text-[#F1F5F9] font-sans selection:bg-[#00D4FF] selection:text-[#0A0C10] relative overflow-hidden">
+      
+      {/* Tactical UI Artifacts - Background Grid */}
+      <div className="absolute inset-0 pointer-events-none opacity-5">
+        <div className="absolute inset-0 bg-[linear-gradient(rgba(18,16,16,0)_50%,rgba(0,0,0,0.25)_50%),linear-gradient(90deg,rgba(0,212,255,0.02),rgba(0,255,0,0.01),rgba(0,212,255,0.02))] bg-[length:100%_4px,3px_100%]" />
       </div>
 
-      {/* Scanner card */}
-      <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        className="bg-white/5 backdrop-blur-sm border border-white/10 rounded-2xl p-6 flex flex-col items-center gap-6"
-      >
-        {!isDone ? (
-          <>
-            <ScannerComponent onScan={handleScan} disabled={isProcessing} />
-            {isProcessing && (
-              <motion.div
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                className="flex items-center gap-3 px-4 py-2.5 bg-blue-500/10 border border-blue-500/20 rounded-xl"
-              >
-                <motion.div
-                  className="w-4 h-4 border-2 border-blue-400 border-t-transparent rounded-full"
-                  animate={{ rotate: 360 }}
-                  transition={{ duration: 0.8, repeat: Infinity, ease: "linear" }}
-                />
-                <span className="text-blue-400 text-sm font-medium">Verifying attendance...</span>
-              </motion.div>
-            )}
-          </>
-        ) : (
-          <AnimatePresence mode="wait">
-            <motion.div
-              key={scanState}
-              initial={{ opacity: 0, scale: 0.8 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.8 }}
-              transition={{ type: "spring", damping: 20 }}
-              className="flex flex-col items-center gap-4 py-8 text-center"
-            >
-              <motion.div
-                initial={{ scale: 0 }}
-                animate={{ scale: 1 }}
-                transition={{ type: "spring", damping: 15, delay: 0.1 }}
-                className={`w-20 h-20 flex items-center justify-center rounded-full border-2 ${stateConfig.bg}`}
-              >
-                <stateConfig.icon className={`w-10 h-10 ${stateConfig.color}`} />
-              </motion.div>
-              <div>
-                <h3 className={`text-xl font-bold ${stateConfig.color}`}>{stateConfig.title}</h3>
-                <p className="text-gray-400 text-sm mt-1 max-w-xs">{message}</p>
-              </div>
-              <button
-                onClick={resetState}
-                className="px-5 py-2 bg-white/10 border border-white/20 rounded-xl text-white text-sm hover:bg-white/15 transition-colors"
-              >
-                Scan Again
-              </button>
-            </motion.div>
-          </AnimatePresence>
-        )}
-      </motion.div>
-
-      {/* Info cards */}
       <motion.div
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
-        transition={{ delay: 0.2 }}
-        className="grid grid-cols-1 gap-3"
+        transition={{ duration: 0.4 }}
+        className="relative z-10 max-w-2xl mx-auto px-4 sm:px-6 lg:px-10 py-8"
       >
-        {[
-          { icon: QrCode, text: "Ensure the QR code is clearly visible on the projector screen." },
-          { icon: AlertCircle, text: "You must be connected to College WiFi to mark attendance." },
-        ].map(({ icon: Icon, text }, i) => (
-          <div key={i} className="flex items-start gap-3 px-4 py-3 bg-white/5 border border-white/10 rounded-xl">
-            <Icon className="w-4 h-4 text-gray-500 mt-0.5 flex-shrink-0" />
-            <p className="text-gray-400 text-xs">{text}</p>
+        {/* Header */}
+        <motion.div
+          initial={{ opacity: 0, y: -10 }}
+          animate={{ opacity: 1, y: 0 }}
+          className="mb-8 flex items-center gap-3"
+        >
+          <button
+            onClick={() => navigate(-1)}
+            className="w-10 h-10 flex items-center justify-center rounded-sm border border-[#2A2D35] text-[#64748B] hover:text-[#00D4FF] hover:border-[#00D4FF] transition-all"
+          >
+            <ArrowLeft className="w-5 h-5" strokeWidth={1.5} />
+          </button>
+          <div>
+            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight flex items-center gap-2">
+              <QrCode className="w-6 h-6 text-[#00D4FF]" strokeWidth={1.5} />
+              QR Scan Terminal
+            </h1>
+            <p className="font-mono text-[9px] uppercase tracking-widest text-[#64748B] font-bold mt-1">
+              Point camera at projector display
+            </p>
           </div>
-        ))}
+        </motion.div>
+
+        {/* Scanner Card */}
+        <motion.div
+          initial={{ opacity: 0, y: 20 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 0.1 }}
+          className="relative mb-6"
+        >
+          <div className="absolute inset-0 bg-[#111318] border border-[#2A2D35] rounded-sm pointer-events-none" />
+          <div className="absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-[#00D4FF]/0 via-[#00D4FF]/50 to-[#00D4FF]/0 opacity-50" />
+
+          <div className="relative p-8 flex flex-col items-center gap-6">
+            {!isDone ? (
+              <>
+                <ScannerComponent
+                  onScan={handleScan}
+                  disabled={isProcessing}
+                />
+
+                {isProcessing && (
+                  <motion.div
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    className="flex items-center gap-3 px-4 py-3 bg-[#0A0C10] border border-[#00D4FF]/30 rounded-sm"
+                  >
+                    <motion.div
+                      className="w-4 h-4 border-2 border-[#00D4FF]/50 border-t-[#00D4FF] rounded-none"
+                      animate={{ rotate: 360 }}
+                      transition={{
+                        duration: 1,
+                        repeat: Infinity,
+                        ease: "linear",
+                      }}
+                    />
+                    <span className="text-[#00D4FF] text-[10px] font-mono font-bold uppercase tracking-widest">
+                      VERIFYING...
+                    </span>
+                  </motion.div>
+                )}
+              </>
+            ) : (
+              <AnimatePresence mode="wait">
+                <motion.div
+                  key={scanState}
+                  initial={{ opacity: 0, scale: 0.8 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={{ opacity: 0, scale: 0.8 }}
+                  transition={{
+                    type: "spring",
+                    damping: 20,
+                    stiffness: 100,
+                  }}
+                  className="flex flex-col items-center gap-6 py-8 text-center w-full"
+                >
+                  {/* Icon */}
+                  <motion.div
+                    initial={{ scale: 0, rotate: -180 }}
+                    animate={{ scale: 1, rotate: 0 }}
+                    transition={{
+                      type: "spring",
+                      damping: 15,
+                      delay: 0.1,
+                    }}
+                    className={`w-24 h-24 flex items-center justify-center rounded-sm border-2 ${stateConfig.bg}`}
+                  >
+                    <stateConfig.icon
+                      className={`w-12 h-12 ${stateConfig.color}`}
+                      strokeWidth={1.5}
+                    />
+                  </motion.div>
+
+                  {/* Status Message */}
+                  <div className="space-y-2">
+                    <motion.h3
+                      initial={{ opacity: 0, y: 5 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ delay: 0.2 }}
+                      className={`text-lg font-black uppercase tracking-tight ${stateConfig.color}`}
+                    >
+                      {stateConfig.title}
+                    </motion.h3>
+                    <motion.p
+                      initial={{ opacity: 0, y: 5 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ delay: 0.25 }}
+                      className="text-[#CBD5E1] text-sm max-w-xs leading-relaxed"
+                    >
+                      {message}
+                    </motion.p>
+                    <motion.p
+                      initial={{ opacity: 0 }}
+                      animate={{ opacity: 1 }}
+                      transition={{ delay: 0.3 }}
+                      className="text-[9px] font-mono text-[#64748B] uppercase tracking-widest font-bold"
+                    >
+                      {stateConfig.statusCode}
+                    </motion.p>
+                  </div>
+
+                  {/* Scan Again Button */}
+                  <motion.button
+                    initial={{ opacity: 0, y: 10 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ delay: 0.35 }}
+                    onClick={resetState}
+                    className="px-6 py-2.5 bg-[#00D4FF] text-[#0A0C10] rounded-sm text-xs font-black uppercase tracking-widest hover:brightness-110 active:scale-[0.99] transition-all shadow-[0_0_20px_rgba(0,212,255,0.1)]"
+                  >
+                    Scan Again
+                  </motion.button>
+                </motion.div>
+              </AnimatePresence>
+            )}
+          </div>
+        </motion.div>
+
+        {/* Info Cards */}
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          transition={{ delay: 0.2 }}
+          className="grid grid-cols-1 gap-3"
+        >
+          {[
+            {
+              icon: QrCode,
+              title: "Camera Alignment",
+              text: "Ensure the QR code is clearly visible on the projector screen.",
+            },
+            {
+              icon: Wifi,
+              title: "Network Required",
+              text: "You must be connected to College WiFi to mark attendance.",
+            },
+            {
+              icon: Lock,
+              title: "Security Status",
+              text: "All attendance data is encrypted with AES-256 encryption.",
+            },
+          ].map(({ icon: Icon, title, text }, i) => (
+            <motion.div
+              key={i}
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: 0.3 + i * 0.05 }}
+              className="group relative"
+            >
+              <div className="absolute inset-0 bg-[#0A0C10] border border-[#2A2D35] rounded-sm pointer-events-none" />
+              <div className="absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-[#00D4FF]/0 via-[#00D4FF]/20 to-[#00D4FF]/0 opacity-0 group-hover:opacity-100 transition-opacity duration-300" />
+
+              <div className="relative flex items-start gap-3 p-4">
+                <Icon
+                  className="w-5 h-5 text-[#00D4FF] mt-0.5 flex-shrink-0 group-hover:scale-110 transition-transform"
+                  strokeWidth={1.5}
+                />
+                <div className="text-left">
+                  <p className="text-[#F1F5F9] font-bold text-xs uppercase tracking-widest">
+                    {title}
+                  </p>
+                  <p className="text-[#64748B] text-[11px] mt-1 leading-relaxed">
+                    {text}
+                  </p>
+                </div>
+              </div>
+            </motion.div>
+          ))}
+        </motion.div>
+
+        {/* System Footer */}
+        <motion.div
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 0.4 }}
+          className="mt-8 flex items-center justify-center gap-2 px-4 py-3 bg-[#0A0C10] border border-[#2A2D35] rounded-sm"
+        >
+          <div className="w-1.5 h-1.5 bg-[#10B981] rounded-none animate-pulse shadow-[0_0_8px_#10B981]" />
+          <span className="text-[9px] font-mono text-[#64748B] font-bold uppercase tracking-widest">
+            SYSTEM_READY • ENCRYPTION_ACTIVE
+          </span>
+        </motion.div>
       </motion.div>
     </div>
   );

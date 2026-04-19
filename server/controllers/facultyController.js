@@ -2,6 +2,8 @@ import Class             from '../models/Class.js';
 import AttendanceSession from '../models/AttendanceSession.js';
 import AttendanceLedger  from '../models/AttendanceLedger.js';
 import { stopSessionInterval } from '../socket/socketHandler.js';
+import User from '../models/User.js';
+import Subject from '../models/Subject.js';
 
 // ──────────────────────────────────────────
 // GET /api/faculty/classes
@@ -138,17 +140,27 @@ export const endSession = async (req, res) => {
 // ──────────────────────────────────────────
 // GET /api/faculty/sessions
 // ──────────────────────────────────────────
+// Update this function in your facultyController.js
 export const getFacultySessions = async (req, res) => {
   try {
     const sessions = await AttendanceSession.find({ faculty: req.user._id })
       .populate('subject', 'name code')
-      .populate('class',   'name section')
+      .populate('class', 'name section')
+      .populate('attendees.student', 'name rollNumber email department') // Added student details
       .sort({ createdAt: -1 })
       .lean();
 
+    // Map time formatting for the frontend
     const result = sessions.map((s) => ({
       ...s,
       attendeeCount: s.attendees?.length || 0,
+      attendees: s.attendees.map(a => ({
+        ...a,
+        markedAtTime: a.markedAt ? new Date(a.markedAt).toLocaleTimeString('en-IN', {
+          hour: '2-digit',
+          minute: '2-digit'
+        }) : '—'
+      }))
     }));
 
     res.json({ success: true, sessions: result });
@@ -344,29 +356,28 @@ export const addStudentToClass = async (req, res) => {
 // ─────────────────────────────────────────────────────
 // DELETE /api/faculty/my-classes/:id/students/:studentId
 // ─────────────────────────────────────────────────────
-export const removeStudentFromClass = async (req, res) => {
+// Remove student from a SPECIFIC session (Session Correction)
+export const removeStudentFromSession = async (req, res) => {
   try {
-    const cls = await Class.findOne({
-      _id: req.params.id,
-      "assignments.faculty": req.user._id,
-    });
-    if (!cls)
-      return res.status(404).json({ success: false, message: "Class not found or access denied" });
+    const { sessionId, studentId } = req.params;
 
-    const before = cls.students.length;
-    cls.students = cls.students.filter(
-      (s) => s.toString() !== req.params.studentId
+    // 1. Find session and remove student from attendees array
+    const session = await AttendanceSession.findOneAndUpdate(
+      { _id: sessionId, faculty: req.user._id },
+      { $pull: { attendees: { student: studentId } } },
+      { new: true }
     );
 
-    if (cls.students.length === before)
-      return res.status(404).json({ success: false, message: "Student not found in this class" });
+    if (!session) return res.status(404).json({ success: false, message: "Session not found" });
 
-    await cls.save();
-    await cls.populate("students", "name rollNumber email department");
+    // 2. Decrement the student's "attended" count in the Ledger
+    await AttendanceLedger.updateOne(
+      { student: studentId, subject: session.subject, class: session.class },
+      { $inc: { attended: -1 } }
+    );
 
-    res.json({ success: true, message: "Student removed successfully", students: cls.students });
+    res.json({ success: true, message: "Attendance voided for this student" });
   } catch (err) {
-    console.error("[removeStudentFromClass]", err.message);
     res.status(500).json({ success: false, message: "Server error" });
   }
 };
@@ -394,5 +405,38 @@ export const getAllStudentsForFaculty = async (_req, res) => {
     res.json({ success: true, students });
   } catch (err) {
     res.status(500).json({ success: false, message: "Server error" });
+  }
+};
+
+
+// POST /api/faculty/my-classes/:id/students
+export const addStudentToClassFaculty = async (req, res) => {
+  try {
+    const { id: classId } = req.params;
+    const { studentId } = req.body;
+
+    // 1. Verify this faculty is actually assigned to this class
+    const cls = await Class.findOne({ 
+      _id: classId, 
+      'assignments.faculty': req.user._id 
+    });
+    
+    if (!cls) return res.status(403).json({ 
+      success: false, 
+      message: 'Not authorized to manage this class' 
+    });
+
+    // 2. Verify student exists
+    const student = await User.findOne({ _id: studentId, role: 'student' });
+    if (!student) return res.status(404).json({ success: false, message: 'Student not found' });
+
+    // 3. Add student using addToSet to ensure uniqueness
+    cls.students.addToSet(studentId);
+    await cls.save();
+
+    res.json({ success: true, message: 'Student added to class successfully' });
+  } catch (err) {
+    console.error('[addStudentToClassFaculty]', err.message);
+    res.status(500).json({ success: false, message: 'Server error' });
   }
 };

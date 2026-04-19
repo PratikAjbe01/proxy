@@ -1,296 +1,342 @@
 import { useState, useEffect } from "react";
-import { motion } from "framer-motion";
+import { motion, AnimatePresence } from "framer-motion";
 import {
   Users, BookOpen, Building2, Plus, Search,
-  Shield, Trash2, Mail, Hash
+  Shield, Trash2, UserPlus, Database
 } from "lucide-react";
 import useAuthStore from "../../store/authStore";
-import { getAllStudents, createSubject, createClass } from "../../services/userService";
-import DashboardCard from "../../components/DashboardCard";
+import { 
+  getAllStudents, getAllSubjects, getAllClasses, getAllFaculty,
+  createSubject, createClass, updateClassAssignments 
+} from "../../services/userService";
 import Modal from "../../components/Modal";
 import Loader from "../../components/Loader";
 import toast from "react-hot-toast";
 
 const TABS = [
-  { id: "students", label: "Students", icon: Users },
-  { id: "subjects", label: "Subjects", icon: BookOpen },
-  { id: "classes", label: "Classes", icon: Building2 },
+  { id: "students", label: "STUDENT_REGISTRY", icon: Users },
+  { id: "subjects", label: "SUBJECT_CATALOG", icon: BookOpen },
+  { id: "classes", label: "CLASS_NODES", icon: Building2 },
 ];
 
 const AdminDashboard = () => {
   const { token, user } = useAuthStore();
-  const [activeTab, setActiveTab] = useState("students");
   const [students, setStudents] = useState([]);
+  const [subjects, setSubjects] = useState([]);
+  const [classes, setClasses] = useState([]);
+  const [faculty, setFaculty] = useState([]);
+  const [activeTab, setActiveTab] = useState("students");
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
-  const [subjectModal, setSubjectModal] = useState(false);
-  const [classModal, setClassModal] = useState(false);
-  const [subjectForm, setSubjectForm] = useState({ name: "", code: "" });
-  const [classForm, setClassForm] = useState({ name: "", section: "" });
   const [submitting, setSubmitting] = useState(false);
 
-  useEffect(() => {
-    getAllStudents(token)
-      .then((data) => setStudents(data.students || []))
-      .catch(() => setStudents([]))
-      .finally(() => setLoading(false));
-  }, [token]);
+  // Modals & Forms State
+  const [subjectModal, setSubjectModal] = useState(false);
+  const [classModal, setClassModal] = useState(false);
+  const [assignModal, setAssignModal] = useState(false);
+  
+  const [subjectForm, setSubjectForm] = useState({ name: "", code: "" });
+  const [classForm, setClassForm] = useState({ name: "", semester: "", section: "" });
+  const [selectedClass, setSelectedClass] = useState(null);
+  const [assignForm, setAssignForm] = useState({ facultyId: "", subjectId: "" });
 
-  const filtered = students.filter(
-    (s) =>
-      !search ||
-      s.name?.toLowerCase().includes(search.toLowerCase()) ||
-      s.email?.toLowerCase().includes(search.toLowerCase()) ||
-      s.rollNumber?.toLowerCase().includes(search.toLowerCase())
-  );
+  const loadAllData = async () => {
+    setLoading(true);
+    try {
+      const [sData, subData, cData, fData] = await Promise.all([
+        getAllStudents(token), getAllSubjects(token), getAllClasses(token), getAllFaculty(token)
+      ]);
+      setStudents(sData.students || []);
+      setSubjects(subData.subjects || []);
+      setClasses(cData.classes || []);
+      setFaculty(fData.faculty || []);
+    } catch (err) {
+      toast.error("DATA_SYNC_FAILURE: SERVER_UNREACHABLE");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => { loadAllData(); }, [token]);
+
+  const filteredData = (() => {
+    const query = search.toLowerCase();
+    const map = { students, subjects, classes };
+    return map[activeTab].filter(item => 
+      (item.name || "").toLowerCase().includes(query) || 
+      (item.rollNumber || item.code || "").toLowerCase().includes(query)
+    );
+  })();
 
   const handleCreateSubject = async (e) => {
     e.preventDefault();
-    if (!subjectForm.name || !subjectForm.code) return toast.error("Fill all fields");
     setSubmitting(true);
     try {
-      await createSubject(subjectForm, token);
-      toast.success("Subject created successfully!");
+      const res = await createSubject(subjectForm, token);
+      setSubjects(prev => [res.subject, ...prev]);
+      toast.success("ENTRY_REGISTERED");
       setSubjectModal(false);
       setSubjectForm({ name: "", code: "" });
-    } catch (err) {
-      toast.error(err.message);
-    } finally {
-      setSubmitting(false);
-    }
+    } catch (err) { toast.error(err.message); } finally { setSubmitting(false); }
   };
 
   const handleCreateClass = async (e) => {
     e.preventDefault();
-    if (!classForm.name || !classForm.section) return toast.error("Fill all fields");
     setSubmitting(true);
     try {
-      await createClass(classForm, token);
-      toast.success("Class created successfully!");
+      const res = await createClass(classForm, token);
+      setClasses(prev => [res.class, ...prev]);
+      toast.success("NODE_INITIALIZED");
       setClassModal(false);
-      setClassForm({ name: "", section: "" });
-    } catch (err) {
-      toast.error(err.message);
-    } finally {
-      setSubmitting(false);
-    }
+      setClassForm({ name: "", semester: "", section: "" });
+    } catch (err) { toast.error(err.message); } finally { setSubmitting(false); }
   };
+
+  const handleAssignFaculty = async (e) => {
+    e.preventDefault();
+    setSubmitting(true);
+    try {
+      const updatedList = [...(selectedClass.assignments || []), { faculty: assignForm.facultyId, subject: assignForm.subjectId }];
+      await updateClassAssignments(selectedClass._id, updatedList, token);
+      toast.success("LINK_ESTABLISHED");
+      setAssignModal(false);
+      loadAllData();
+    } catch (err) { toast.error(err.message); } finally { setSubmitting(false); }
+  };
+
+  if (loading) return <Loader />;
 
   return (
     <div className="space-y-8">
-      {/* Header */}
-      <motion.div
-        initial={{ opacity: 0, y: -10 }}
-        animate={{ opacity: 1, y: 0 }}
-        className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4"
-      >
+      {/* Monolithic Header */}
+      <div className="flex flex-col md:flex-row justify-between items-start md:items-end gap-4">
         <div>
-          <h1 className="text-3xl font-black text-white">Admin Dashboard</h1>
-          <p className="text-gray-400 mt-1">Manage the institution's academic structure</p>
+          <h1 className="text-4xl font-black tracking-tighter uppercase leading-none text-[#F1F5F9]">Command_Center</h1>
+          <p className="font-mono text-[#00D4FF] text-[10px] mt-2 tracking-widest uppercase font-bold">
+            RECORDS: {students.length + subjects.length + classes.length} // NODES_ACTIVE: {classes.length}
+          </p>
         </div>
-        <div className="flex items-center gap-2 px-3 py-2 bg-orange-500/10 border border-orange-500/20 rounded-xl">
-          <Shield className="w-4 h-4 text-orange-400" />
-          <span className="text-orange-400 text-sm font-semibold">{user?.name}</span>
-        </div>
-      </motion.div>
-
-      {/* Stats */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <DashboardCard title="Total Students" value={students.length} icon={Users} gradient="from-cyan-500 to-blue-500" delay={0} />
-        <DashboardCard title="Subjects" value="—" subtitle="Manage in Subjects tab" icon={BookOpen} gradient="from-purple-500 to-pink-500" delay={0.05} />
-        <DashboardCard title="Classes" value="—" subtitle="Manage in Classes tab" icon={Building2} gradient="from-orange-500 to-red-500" delay={0.1} />
+        <button 
+          onClick={() => activeTab === "classes" ? setClassModal(true) : setSubjectModal(true)}
+          className={`bg-[#00D4FF] text-[#0A0C10] px-6 py-3 font-black text-xs flex items-center gap-2 hover:brightness-110 transition-all rounded-sm ${activeTab === 'students' ? 'hidden' : 'flex'}`}
+        >
+          <Plus className="w-4 h-4" strokeWidth={3} /> INITIALIZE_NEW
+        </button>
       </div>
 
-      {/* Tabs */}
-      <div className="flex items-center gap-1 bg-white/5 border border-white/10 rounded-xl p-1 w-fit">
-        {TABS.map(({ id, label, icon: Icon }) => (
-          <button
-            key={id}
-            onClick={() => setActiveTab(id)}
-            className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold transition-all duration-150 ${
-              activeTab === id
-                ? "bg-gradient-to-r from-green-500/20 to-emerald-500/10 text-green-400 border border-green-500/20"
-                : "text-gray-400 hover:text-white"
-            }`}
-          >
-            <Icon className="w-4 h-4" />
-            {label}
-          </button>
+      {/* Tactical Stats */}
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-[1px] bg-[#2A2D35] border border-[#2A2D35]">
+        {[
+          { label: "REGISTERED_STUDENTS", val: students.length, icon: Users },
+          { label: "CATALOG_ENTRIES", val: subjects.length, icon: BookOpen },
+          { label: "OPERATIONAL_CLASSES", val: classes.length, icon: Building2 },
+        ].map((stat, i) => (
+          <div key={i} className="bg-[#111318] p-6 hover:bg-[#161920] transition-colors group">
+            <div className="flex justify-between items-start mb-4">
+              <span className="font-mono text-[10px] font-bold text-[#64748B] tracking-widest uppercase">{stat.label}</span>
+              <stat.icon className="w-4 h-4 text-[#2A2D35] group-hover:text-[#00D4FF] transition-colors" />
+            </div>
+            <div className="text-4xl font-mono font-black text-[#00D4FF]">{stat.val.toString().padStart(3, '0')}</div>
+          </div>
         ))}
       </div>
 
-      {/* Tab Content */}
-      <motion.div
-        key={activeTab}
-        initial={{ opacity: 0, y: 10 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.2 }}
-      >
-        {activeTab === "students" && (
-          <div className="space-y-4">
-            <div className="relative">
-              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-500" />
-              <input
-                type="text"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search students..."
-                className="w-full bg-white/5 border border-white/10 rounded-xl pl-10 pr-4 py-2.5 text-white placeholder:text-gray-600 focus:outline-none focus:border-green-500/40 text-sm"
-              />
-            </div>
-
-            <div className="bg-white/5 border border-white/10 rounded-2xl overflow-hidden">
-              {loading ? (
-                <div className="py-12 flex justify-center"><Loader /></div>
-              ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-sm">
-                    <thead>
-                      <tr className="border-b border-white/10 bg-white/5">
-                        {["#", "Name", "Email", "Roll Number", "Actions"].map((h) => (
-                          <th key={h} className="text-left py-3.5 px-4 text-gray-400 font-medium text-xs uppercase tracking-wide">{h}</th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {filtered.map((student, idx) => (
-                        <motion.tr
-                          key={student._id}
-                          initial={{ opacity: 0 }}
-                          animate={{ opacity: 1 }}
-                          transition={{ delay: idx * 0.03 }}
-                          className="border-b border-white/5 hover:bg-white/5 transition-colors"
-                        >
-                          <td className="py-3 px-4 text-gray-500">{idx + 1}</td>
-                          <td className="py-3 px-4">
-                            <div className="flex items-center gap-2.5">
-                              <div className="w-7 h-7 bg-gradient-to-br from-cyan-500/30 to-blue-500/20 rounded-lg flex items-center justify-center text-cyan-400 text-xs font-bold">
-                                {student.name?.[0]?.toUpperCase()}
-                              </div>
-                              <span className="text-white font-medium">{student.name}</span>
-                            </div>
-                          </td>
-                          <td className="py-3 px-4 text-gray-400">
-                            <div className="flex items-center gap-1.5">
-                              <Mail className="w-3.5 h-3.5" />
-                              {student.email}
-                            </div>
-                          </td>
-                          <td className="py-3 px-4 text-gray-400">
-                            <div className="flex items-center gap-1.5">
-                              <Hash className="w-3.5 h-3.5" />
-                              {student.rollNumber || "—"}
-                            </div>
-                          </td>
-                          <td className="py-3 px-4">
-                            <button className="p-1.5 text-red-400/50 hover:text-red-400 hover:bg-red-500/10 rounded-lg transition-colors">
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </td>
-                        </motion.tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-
-        {activeTab === "subjects" && (
-          <div className="space-y-4">
-            <div className="flex justify-end">
-              <button
-                onClick={() => setSubjectModal(true)}
-                className="flex items-center gap-2 px-4 py-2.5 bg-gradient-to-r from-green-500 to-emerald-500 text-white font-semibold rounded-xl text-sm shadow-lg shadow-green-500/20"
-              >
-                <Plus className="w-4 h-4" /> Add Subject
-              </button>
-            </div>
-            <div className="bg-white/5 border border-white/10 rounded-2xl p-8 text-center">
-              <BookOpen className="w-10 h-10 text-gray-600 mx-auto mb-3" />
-              <p className="text-gray-400">Subject management coming soon.</p>
-              <p className="text-gray-600 text-sm mt-1">Use the Add Subject button to create subjects via the API.</p>
-            </div>
-          </div>
-        )}
-
-        {activeTab === "classes" && (
-          <div className="space-y-4">
-            <div className="flex justify-end">
-              <button
-                onClick={() => setClassModal(true)}
-                className="flex items-center gap-2 px-4 py-2.5 bg-gradient-to-r from-green-500 to-emerald-500 text-white font-semibold rounded-xl text-sm shadow-lg shadow-green-500/20"
-              >
-                <Plus className="w-4 h-4" /> Add Class
-              </button>
-            </div>
-            <div className="bg-white/5 border border-white/10 rounded-2xl p-8 text-center">
-              <Building2 className="w-10 h-10 text-gray-600 mx-auto mb-3" />
-              <p className="text-gray-400">Class management coming soon.</p>
-              <p className="text-gray-600 text-sm mt-1">Use the Add Class button to create classes via the API.</p>
-            </div>
-          </div>
-        )}
-      </motion.div>
-
-      {/* Create Subject Modal */}
-      <Modal isOpen={subjectModal} onClose={() => setSubjectModal(false)} title="Add New Subject">
-        <form onSubmit={handleCreateSubject} className="space-y-4">
-          {[
-            { label: "Subject Name", key: "name", placeholder: "e.g. Full Stack Development" },
-            { label: "Subject Code", key: "code", placeholder: "e.g. CS-MERN-01" },
-          ].map(({ label, key, placeholder }) => (
-            <div key={key}>
-              <label className="block text-gray-400 text-sm mb-1.5">{label}</label>
-              <input
-                type="text"
-                value={subjectForm[key]}
-                onChange={(e) => setSubjectForm((f) => ({ ...f, [key]: e.target.value }))}
-                placeholder={placeholder}
-                className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-2.5 text-white placeholder:text-gray-600 focus:outline-none focus:border-green-500/40 text-sm"
-              />
-            </div>
+      {/* Table Controls */}
+      <div className="flex flex-col lg:flex-row items-center justify-between gap-4">
+        <div className="flex bg-[#111318] p-1 border border-[#2A2D35] w-full lg:w-auto">
+          {TABS.map((tab) => (
+            <button
+              key={tab.id}
+              onClick={() => setActiveTab(tab.id)}
+              className={`flex-1 lg:flex-none px-6 py-2 text-[10px] font-black tracking-widest uppercase transition-all ${
+                activeTab === tab.id ? "bg-[#00D4FF] text-[#0A0C10]" : "text-[#64748B] hover:text-[#F1F5F9]"
+              }`}
+            >
+              {tab.label}
+            </button>
           ))}
-          <motion.button
-            whileHover={{ scale: 1.02 }}
-            whileTap={{ scale: 0.97 }}
-            type="submit"
-            disabled={submitting}
-            className="w-full py-2.5 bg-gradient-to-r from-green-500 to-emerald-500 text-white font-bold rounded-xl disabled:opacity-60 text-sm"
-          >
-            {submitting ? "Creating..." : "Create Subject"}
-          </motion.button>
+        </div>
+        <div className="relative w-full lg:w-96">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#334155]" strokeWidth={1.5} />
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="FILTER_SYSTEM_RECORDS..."
+            className="w-full bg-[#0A0C10] border border-[#2A2D35] py-3 pl-10 pr-4 text-[11px] font-mono text-[#F1F5F9] placeholder:text-[#334155] focus:border-[#00D4FF] outline-none transition-all"
+          />
+        </div>
+      </div>
+
+      {/* Data Table */}
+      <div className="bg-[#111318] border border-[#2A2D35] overflow-hidden">
+        <table className="w-full text-left border-collapse">
+          <thead className="bg-[#0A0C10] border-b border-[#2A2D35]">
+            <tr>
+              <th className="py-4 px-6 font-mono text-[10px] font-bold text-[#64748B] uppercase tracking-[0.2em]">HEX_ID</th>
+              {activeTab === "students" && <>
+                <th className="py-4 px-6 font-mono text-[10px] font-bold text-[#64748B] uppercase tracking-[0.2em]">Identity</th>
+                <th className="py-4 px-6 font-mono text-[10px] font-bold text-[#64748B] uppercase tracking-[0.2em]">Email_Address</th>
+                <th className="py-4 px-6 font-mono text-[10px] font-bold text-[#64748B] uppercase tracking-[0.2em]">Roll_Num</th>
+              </>}
+              {activeTab === "subjects" && <>
+                <th className="py-4 px-6 font-mono text-[10px] font-bold text-[#64748B] uppercase tracking-[0.2em]">Subject_Name</th>
+                <th className="py-4 px-6 font-mono text-[10px] font-bold text-[#64748B] uppercase tracking-[0.2em]">System_Code</th>
+              </>}
+              {activeTab === "classes" && <>
+                <th className="py-4 px-6 font-mono text-[10px] font-bold text-[#64748B] uppercase tracking-[0.2em]">Label</th>
+                <th className="py-4 px-6 font-mono text-[10px] font-bold text-[#64748B] uppercase tracking-[0.2em]">Sem_Node</th>
+                <th className="py-4 px-6 font-mono text-[10px] font-bold text-[#64748B] uppercase tracking-[0.2em]">Assignments</th>
+              </>}
+              <th className="py-4 px-6 text-right font-mono text-[10px] font-bold text-[#64748B] uppercase tracking-[0.2em]">Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            {filteredData.map((item, idx) => (
+              <tr key={item._id} className="border-b border-[#2A2D35]/30 hover:bg-[#00D4FF]/5 group transition-colors">
+                <td className="py-4 px-6 font-mono text-[10px] text-[#334155]">{idx.toString(16).padStart(2, '0')}</td>
+                {activeTab === "students" && <>
+                  <td className="py-4 px-6 text-xs font-bold uppercase text-[#F1F5F9]">{item.name}</td>
+                  <td className="py-4 px-6 text-[10px] font-mono text-[#64748B]">{item.email}</td>
+                  <td className="py-4 px-6 font-mono text-xs text-[#00D4FF]">{item.rollNumber}</td>
+                </>}
+                {activeTab === "subjects" && <>
+                  <td className="py-4 px-6 text-xs font-bold uppercase text-[#F1F5F9]">{item.name}</td>
+                  <td className="py-4 px-6 font-mono text-xs text-[#00D4FF]">{item.code}</td>
+                </>}
+                {activeTab === "classes" && <>
+                  <td className="py-4 px-6 text-xs font-bold uppercase text-[#F1F5F9]">{item.name}</td>
+                  <td className="py-4 px-6 font-mono text-xs text-[#64748B]">{item.semester}</td>
+                  <td className="py-4 px-6">
+                    <div className="flex flex-wrap gap-1">
+                      {item.assignments?.map((a, i) => (
+                        <span key={i} className="font-mono text-[8px] bg-[#0A0C10] text-[#00D4FF] px-2 py-0.5 border border-[#00D4FF]/20 uppercase">
+                          {a.faculty?.name?.split(' ')[0]} / {a.subject?.code}
+                        </span>
+                      ))}
+                    </div>
+                  </td>
+                </>}
+                <td className="py-4 px-6 text-right">
+                  <div className="flex justify-end gap-1">
+                    {activeTab === 'classes' && (
+                      <button onClick={() => { setSelectedClass(item); setAssignModal(true); }} className="p-2 text-[#00D4FF] hover:border-[#00D4FF] border border-transparent transition-all">
+                        <UserPlus className="w-4 h-4" />
+                      </button>
+                    )}
+                    <button className="p-2 text-[#334155] hover:text-red-500 border border-transparent transition-all">
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      {/* --- MODALS --- */}
+
+      {/* Subject Modal */}
+      <Modal isOpen={subjectModal} onClose={() => setSubjectModal(false)} title="INITIALIZE_SUBJECT">
+        <form onSubmit={handleCreateSubject} className="space-y-5">
+          <div className="space-y-2">
+            <label className="font-mono text-[9px] uppercase tracking-widest text-[#64748B] font-bold">Subject_Name</label>
+            <input 
+              required
+              className="w-full bg-[#0A0C10] border border-[#2A2D35] p-3 text-xs font-mono text-[#F1F5F9] focus:border-[#00D4FF] outline-none"
+              placeholder="ENTER NAME"
+              value={subjectForm.name}
+              onChange={e => setSubjectForm({...subjectForm, name: e.target.value})}
+            />
+          </div>
+          <div className="space-y-2">
+            <label className="font-mono text-[9px] uppercase tracking-widest text-[#64748B] font-bold">Subject_Code</label>
+            <input 
+              required
+              className="w-full bg-[#0A0C10] border border-[#2A2D35] p-3 text-xs font-mono text-[#F1F5F9] focus:border-[#00D4FF] outline-none"
+              placeholder="ENTER CODE"
+              value={subjectForm.code}
+              onChange={e => setSubjectForm({...subjectForm, code: e.target.value})}
+            />
+          </div>
+          <button disabled={submitting} type="submit" className="w-full bg-[#00D4FF] text-[#0A0C10] font-black text-xs py-3 uppercase tracking-[0.2em] hover:brightness-110 transition-all">
+            {submitting ? "PROCESSING..." : "COMMIT_SUBJECT"}
+          </button>
         </form>
       </Modal>
 
-      {/* Create Class Modal */}
-      <Modal isOpen={classModal} onClose={() => setClassModal(false)} title="Add New Class">
-        <form onSubmit={handleCreateClass} className="space-y-4">
-          {[
-            { label: "Class Name", key: "name", placeholder: "e.g. MCA Final Year" },
-            { label: "Section", key: "section", placeholder: "e.g. A" },
-          ].map(({ label, key, placeholder }) => (
-            <div key={key}>
-              <label className="block text-gray-400 text-sm mb-1.5">{label}</label>
-              <input
-                type="text"
-                value={classForm[key]}
-                onChange={(e) => setClassForm((f) => ({ ...f, [key]: e.target.value }))}
-                placeholder={placeholder}
-                className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-2.5 text-white placeholder:text-gray-600 focus:outline-none focus:border-green-500/40 text-sm"
+      {/* Class Modal */}
+      <Modal isOpen={classModal} onClose={() => setClassModal(false)} title="INITIALIZE_CLASS">
+        <form onSubmit={handleCreateClass} className="space-y-5">
+          <div className="space-y-2">
+            <label className="font-mono text-[9px] uppercase tracking-widest text-[#64748B] font-bold">Class_Label</label>
+            <input 
+              required
+              className="w-full bg-[#0A0C10] border border-[#2A2D35] p-3 text-xs font-mono text-[#F1F5F9] focus:border-[#00D4FF] outline-none"
+              placeholder="E.G. CS-A"
+              value={classForm.name}
+              onChange={e => setClassForm({...classForm, name: e.target.value})}
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-4">
+            <div className="space-y-2">
+              <label className="font-mono text-[9px] uppercase tracking-widest text-[#64748B] font-bold">Semester</label>
+              <input 
+                required
+                className="w-full bg-[#0A0C10] border border-[#2A2D35] p-3 text-xs font-mono text-[#F1F5F9] focus:border-[#00D4FF] outline-none"
+                placeholder="NUM"
+                value={classForm.semester}
+                onChange={e => setClassForm({...classForm, semester: e.target.value})}
               />
             </div>
-          ))}
-          <motion.button
-            whileHover={{ scale: 1.02 }}
-            whileTap={{ scale: 0.97 }}
-            type="submit"
-            disabled={submitting}
-            className="w-full py-2.5 bg-gradient-to-r from-green-500 to-emerald-500 text-white font-bold rounded-xl disabled:opacity-60 text-sm"
-          >
-            {submitting ? "Creating..." : "Create Class"}
-          </motion.button>
+            <div className="space-y-2">
+              <label className="font-mono text-[9px] uppercase tracking-widest text-[#64748B] font-bold">Section</label>
+              <input 
+                required
+                className="w-full bg-[#0A0C10] border border-[#2A2D35] p-3 text-xs font-mono text-[#F1F5F9] focus:border-[#00D4FF] outline-none"
+                placeholder="SEC"
+                value={classForm.section}
+                onChange={e => setClassForm({...classForm, section: e.target.value})}
+              />
+            </div>
+          </div>
+          <button disabled={submitting} type="submit" className="w-full bg-[#00D4FF] text-[#0A0C10] font-black text-xs py-3 uppercase tracking-[0.2em] hover:brightness-110 transition-all">
+            {submitting ? "PROCESSING..." : "COMMIT_CLASS"}
+          </button>
+        </form>
+      </Modal>
+
+      {/* Assign Faculty Modal */}
+      <Modal isOpen={assignModal} onClose={() => setAssignModal(false)} title="LINK_FACULTY_NODE">
+        <form onSubmit={handleAssignFaculty} className="space-y-5">
+          <div className="space-y-2">
+            <label className="font-mono text-[9px] uppercase tracking-widest text-[#64748B] font-bold">Target_Operator</label>
+            <select 
+              required
+              className="w-full bg-[#0A0C10] border border-[#2A2D35] p-3 text-xs font-mono text-[#F1F5F9] focus:border-[#00D4FF] outline-none"
+              value={assignForm.facultyId}
+              onChange={e => setAssignForm({...assignForm, facultyId: e.target.value})}
+            >
+              <option value="">SELECT_FACULTY</option>
+              {faculty.map(f => <option key={f._id} value={f._id} className="bg-[#111318]">{f.name}</option>)}
+            </select>
+          </div>
+          <div className="space-y-2">
+            <label className="font-mono text-[9px] uppercase tracking-widest text-[#64748B] font-bold">Target_Subject</label>
+            <select 
+              required
+              className="w-full bg-[#0A0C10] border border-[#2A2D35] p-3 text-xs font-mono text-[#F1F5F9] focus:border-[#00D4FF] outline-none"
+              value={assignForm.subjectId}
+              onChange={e => setAssignForm({...assignForm, subjectId: e.target.value})}
+            >
+              <option value="">SELECT_SUBJECT</option>
+              {subjects.map(s => <option key={s._id} value={s._id} className="bg-[#111318]">{s.name} ({s.code})</option>)}
+            </select>
+          </div>
+          <button disabled={submitting} type="submit" className="w-full bg-[#00D4FF] text-[#0A0C10] font-black text-xs py-3 uppercase tracking-[0.2em] hover:brightness-110 transition-all">
+            {submitting ? "LINKING..." : "ESTABLISH_CONNECTION"}
+          </button>
         </form>
       </Modal>
     </div>

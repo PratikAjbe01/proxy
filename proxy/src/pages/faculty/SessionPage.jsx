@@ -1,16 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
-import {
-  StopCircle, Users, Wifi, Maximize2, Minimize2,
-  ArrowLeft, AlertCircle
+import { 
+  Users, Maximize2, Minimize2, ArrowLeft, 
+  AlertCircle, Trash2, Shield, Activity, Radio
 } from "lucide-react";
 import useAuthStore from "../../store/authStore";
 import useAttendanceStore from "../../store/attendanceStore";
 import { useSocket } from "../../hooks/useSocket";
 import { endAttendanceSession } from "../../services/attendanceService";
+import { facultyAPI } from "../../services/authService";
 import QRCodeDisplay from "../../components/QRCodeDisplay";
-import AttendanceTable from "../../components/AttendanceTable";
 import SessionTimer from "../../components/SessionTimer";
 import Modal from "../../components/Modal";
 import toast from "react-hot-toast";
@@ -18,17 +18,12 @@ import toast from "react-hot-toast";
 const SessionPage = () => {
   const { token } = useAuthStore();
   const {
-    currentSession,
-    qrToken,
-    attendanceList,
-    setQrToken,
-    addAttendanceRecord,
-    endSession,
-    isSessionActive,
+    currentSession, qrToken, attendanceList,
+    setQrToken, addAttendanceRecord, removeAttendanceRecord,
+    endSession, isSessionActive,
   } = useAttendanceStore();
   const navigate = useNavigate();
-
-  const { connect, disconnect, joinSession, startQRGeneration, onQRUpdate, onAttendanceMarked, off } = useSocket();
+  const { connect, disconnect, joinSession, onQRUpdate, onAttendanceMarked, off } = useSocket();
 
   const [ending, setEnding] = useState(false);
   const [showEndModal, setShowEndModal] = useState(false);
@@ -36,62 +31,61 @@ const SessionPage = () => {
   const [socketConnected, setSocketConnected] = useState(false);
   const initialized = useRef(false);
 
-  // Guard: redirect if no active session
   useEffect(() => {
-    if (!currentSession || !isSessionActive) {
-      navigate("/faculty/start-attendance");
-    }
-  }, [currentSession, isSessionActive]);
+    if (!currentSession || !isSessionActive) navigate("/faculty/start-attendance");
+  }, [currentSession, isSessionActive, navigate]);
 
-  // Socket lifecycle
   useEffect(() => {
     if (!currentSession?.sessionId || initialized.current) return;
     initialized.current = true;
-
     const socket = connect();
 
     socket.on("connect", () => {
       setSocketConnected(true);
-      const sid = currentSession.sessionId;
-      joinSession(sid);
-      startQRGeneration(sid);
+      joinSession({ sessionId: currentSession.sessionId });
     });
 
-    socket.on("disconnect", () => setSocketConnected(false));
-
-    onQRUpdate(({ token: newToken }) => {
-      setQrToken(newToken);
+    onQRUpdate((data) => {
+      if (data?.qrToken) setQrToken(data.qrToken);
     });
 
     onAttendanceMarked((record) => {
       addAttendanceRecord(record);
-      toast.success(`${record.name} marked present`, {
-        icon: "✅",
-        duration: 3000,
+      toast.success(`ID_${record.rollNumber}_VERIFIED`, {
+        style: { background: '#0A0C10', color: '#00D4FF', border: '1px solid #2A2D35', fontSize: '10px', fontWeight: 'bold' }
       });
     });
 
     return () => {
-      off("update-qr");
+      off("qr-refresh");
       off("attendance-marked");
       disconnect();
       initialized.current = false;
     };
   }, [currentSession]);
 
+  const handleRemoveStudent = async (studentId) => {
+    if (!window.confirm("CONFIRM_IDENTITY_PURGE?")) return;
+    try {
+      await facultyAPI.removeStudentFromSession(token, currentSession.sessionId, studentId);
+      removeAttendanceRecord(studentId);
+      toast.success("RECORD_PURGED");
+    } catch (err) {
+      toast.error("PURGE_FAILED");
+    }
+  };
+
   const handleEndSession = async () => {
-    if (!currentSession?.sessionId) return;
     setEnding(true);
     try {
       await endAttendanceSession(currentSession.sessionId, token);
       endSession();
-      toast.success("Session ended. Attendance saved to records.");
+      toast.success("SESSION_ENCRYPTED_AND_SAVED");
       navigate("/faculty/dashboard");
     } catch (err) {
-      toast.error(err.message || "Failed to end session.");
+      toast.error("TERMINATION_ERROR");
     } finally {
       setEnding(false);
-      setShowEndModal(false);
     }
   };
 
@@ -100,152 +94,132 @@ const SessionPage = () => {
   return (
     <>
       <div className="space-y-6">
-        {/* Header bar */}
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <button
-              onClick={() => navigate("/faculty/dashboard")}
-              className="w-9 h-9 flex items-center justify-center rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-gray-400 hover:text-white transition-colors"
+        {/* Tactical Header */}
+        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
+          <div className="flex items-center gap-4">
+            <button 
+              onClick={() => navigate("/faculty/dashboard")} 
+              className="p-3 bg-[#111318] border border-[#2A2D35] text-[#64748B] hover:text-[#00D4FF] hover:border-[#00D4FF] transition-all group"
             >
-              <ArrowLeft className="w-4 h-4" />
+              <ArrowLeft className="w-5 h-5 group-active:translate-x-[-2px] transition-transform" />
             </button>
             <div>
-              <h1 className="text-xl font-black text-white">Live Session</h1>
-              <p className="text-gray-400 text-sm">
-                {currentSession.className} — {currentSession.subjectName}
-              </p>
+              <div className="flex items-center gap-2 mb-1">
+                <Radio className={`w-3 h-3 ${socketConnected ? "text-[#00D4FF] animate-pulse" : "text-red-500"}`} />
+                <span className="font-mono text-[9px] font-bold text-[#64748B] uppercase tracking-[0.3em]">
+                  {socketConnected ? "UPLINK_STABLE" : "SIGNAL_LOST"} // {currentSession.subjectName}
+                </span>
+              </div>
+              <h1 className="text-3xl font-black text-[#F1F5F9] uppercase tracking-tighter leading-none">
+                Live_<span className="text-[#00D4FF]">Session</span>
+              </h1>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 flex-wrap">
-            {/* Connection badge */}
-            <div className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-semibold ${
-              socketConnected
-                ? "bg-green-500/10 border-green-500/20 text-green-400"
-                : "bg-red-500/10 border-red-500/20 text-red-400"
-            }`}>
-              <Wifi className="w-3.5 h-3.5" />
-              {socketConnected ? "Live" : "Reconnecting..."}
+          <div className="flex items-center gap-3 bg-[#111318] border border-[#2A2D35] p-2 pr-4">
+            <div className="bg-[#0A0C10] px-4 py-2 border border-[#2A2D35]">
+              <SessionTimer startTime={currentSession.startTime} />
             </div>
-
-            {/* Timer */}
-            <SessionTimer startTime={currentSession.startTime} />
-
-            {/* End session */}
-            <motion.button
-              whileHover={{ scale: 1.03 }}
-              whileTap={{ scale: 0.97 }}
-              onClick={() => setShowEndModal(true)}
-              className="flex items-center gap-2 px-4 py-2 bg-red-500/10 border border-red-500/25 text-red-400 font-semibold rounded-xl hover:bg-red-500/20 transition-colors text-sm"
+            <button 
+              onClick={() => setShowEndModal(true)} 
+              className="px-6 py-2 bg-red-500/10 border border-red-500/50 text-red-500 text-[10px] font-black uppercase tracking-widest hover:bg-red-500 hover:text-white transition-all"
             >
-              <StopCircle className="w-4 h-4" />
-              End Session
-            </motion.button>
+              Terminate_Session
+            </button>
           </div>
         </div>
 
-        {/* Main grid */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          {/* QR Panel */}
-          <motion.div
-            initial={{ opacity: 0, x: -20 }}
-            animate={{ opacity: 1, x: 0 }}
-            className="bg-white/5 backdrop-blur-sm border border-white/10 rounded-2xl p-6"
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          {/* QR Broadcaster Node */}
+          <motion.div 
+            initial={{ opacity: 0, y: 20 }} 
+            animate={{ opacity: 1, y: 0 }} 
+            className="lg:col-span-7 bg-[#111318] border border-[#2A2D35] flex flex-col"
           >
-            <div className="flex items-center justify-between mb-6">
-              <h2 className="text-white font-bold flex items-center gap-2">
-                <div className="w-2 h-2 bg-green-400 rounded-full animate-pulse" />
-                QR Code — Display on Projector
-              </h2>
-              <button
-                onClick={() => setIsQRFullscreen(true)}
-                className="w-8 h-8 flex items-center justify-center rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-gray-400 hover:text-white transition-colors"
+            <div className="p-4 border-b border-[#2A2D35] bg-[#0A0C10] flex justify-between items-center">
+              <div className="flex items-center gap-2">
+                <Shield className="w-3.5 h-3.5 text-[#00D4FF]" />
+                <span className="text-[10px] font-bold text-[#F1F5F9] uppercase tracking-widest">Encrypted_Broadcaster</span>
+              </div>
+              <button 
+                onClick={() => setIsQRFullscreen(true)} 
+                className="p-2 bg-[#111318] border border-[#2A2D35] text-[#64748B] hover:text-[#00D4FF] transition-colors"
               >
                 <Maximize2 className="w-4 h-4" />
               </button>
             </div>
-
-            <div className="flex justify-center">
-              <QRCodeDisplay
-                sessionId={currentSession.sessionId}
-                qrToken={qrToken}
-              />
-            </div>
-
-            {!qrToken && (
-              <div className="mt-4 flex items-center gap-2 p-3 bg-yellow-500/10 border border-yellow-500/20 rounded-xl">
-                <AlertCircle className="w-4 h-4 text-yellow-400 flex-shrink-0" />
-                <p className="text-yellow-400 text-xs">
-                  Waiting for first QR code generation via socket...
-                </p>
+            
+            <div className="flex-1 flex flex-col items-center justify-center p-12 min-h-[400px]">
+              <div className="relative p-4 bg-white rounded-sm">
+                <QRCodeDisplay sessionId={currentSession.sessionId} qrToken={qrToken} />
+                <div className="absolute -top-2 -left-2 w-6 h-6 border-t-2 border-l-2 border-[#00D4FF]"></div>
+                <div className="absolute -bottom-2 -right-2 w-6 h-6 border-b-2 border-r-2 border-[#00D4FF]"></div>
               </div>
-            )}
-
-            {/* Session info pills */}
-            <div className="grid grid-cols-2 gap-2 mt-6">
-              {[
-                { label: "Class", value: currentSession.className },
-                { label: "Subject", value: currentSession.subjectName },
-                { label: "Present", value: attendanceList.length },
-                { label: "Refresh", value: "20 sec" },
-              ].map(({ label, value }) => (
-                <div key={label} className="bg-white/5 rounded-xl p-3 border border-white/10">
-                  <p className="text-gray-500 text-xs">{label}</p>
-                  <p className="text-white font-semibold text-sm truncate">{value}</p>
+              
+              {!qrToken && (
+                <div className="mt-8 flex items-center gap-3 px-4 py-2 bg-red-500/5 border border-red-500/20">
+                  <Activity className="w-4 h-4 text-red-500 animate-spin" />
+                  <p className="text-red-500 font-mono text-[9px] uppercase tracking-widest font-bold">Awaiting_Security_Token...</p>
                 </div>
-              ))}
+              )}
             </div>
           </motion.div>
 
-          {/* Attendance List */}
-          <motion.div
-            initial={{ opacity: 0, x: 20 }}
-            animate={{ opacity: 1, x: 0 }}
-            className="bg-white/5 backdrop-blur-sm border border-white/10 rounded-2xl p-6 flex flex-col"
+          {/* Attendance Log Node */}
+          <motion.div 
+            initial={{ opacity: 0, y: 20 }} 
+            animate={{ opacity: 1, y: 0 }} 
+            className="lg:col-span-5 bg-[#111318] border border-[#2A2D35] flex flex-col h-[600px] lg:h-auto"
           >
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="text-white font-bold flex items-center gap-2">
-                <Users className="w-4 h-4 text-cyan-400" />
-                Live Attendance
-              </h2>
-              <span className="px-3 py-1 bg-emerald-500/15 border border-emerald-500/25 text-emerald-400 text-sm font-bold rounded-full">
-                {attendanceList.length} present
-              </span>
+            <div className="p-4 border-b border-[#2A2D35] bg-[#0A0C10] flex justify-between items-center">
+              <div className="flex items-center gap-2">
+                <Users className="w-3.5 h-3.5 text-[#00D4FF]" />
+                <span className="text-[10px] font-bold text-[#F1F5F9] uppercase tracking-widest">Entry_Log</span>
+              </div>
+              <div className="px-3 py-1 bg-[#00D4FF]/10 border border-[#00D4FF]/30 text-[#00D4FF] font-mono text-xs font-black">
+                {attendanceList.length.toString().padStart(3, '0')}
+              </div>
             </div>
 
-            <div className="flex-1 overflow-y-auto max-h-96 space-y-1.5">
-              <AnimatePresence>
+            <div className="flex-1 overflow-y-auto p-0 custom-scrollbar bg-[#0D0F14]">
+              <AnimatePresence initial={false}>
                 {attendanceList.length === 0 ? (
-                  <motion.div
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    className="flex flex-col items-center justify-center py-12 text-center"
-                  >
-                    <Users className="w-10 h-10 text-gray-600 mb-3" />
-                    <p className="text-gray-500">Waiting for students to scan...</p>
-                    <p className="text-gray-600 text-xs mt-1">
-                      Attendance will appear here in real-time
-                    </p>
-                  </motion.div>
+                  <div className="h-full flex flex-col items-center justify-center opacity-20 italic">
+                    <p className="font-mono text-[10px] text-[#64748B] uppercase tracking-[0.4em]">Listening_for_scans...</p>
+                  </div>
                 ) : (
-                  attendanceList.map((rec, idx) => (
-                    <motion.div
-                      key={`${rec.rollNumber}-${idx}`}
-                      initial={{ opacity: 0, x: 30, scale: 0.95 }}
-                      animate={{ opacity: 1, x: 0, scale: 1 }}
-                      transition={{ type: "spring", damping: 20 }}
-                      className="flex items-center gap-3 p-3 bg-emerald-500/5 border border-emerald-500/15 rounded-xl"
-                    >
-                      <div className="w-8 h-8 bg-gradient-to-br from-green-500/30 to-emerald-500/20 rounded-lg flex items-center justify-center text-green-400 font-bold text-sm flex-shrink-0">
-                        {idx + 1}
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <p className="text-white font-semibold text-sm truncate">{rec.name}</p>
-                        <p className="text-gray-500 text-xs">{rec.rollNumber || "—"}</p>
-                      </div>
-                      <span className="text-gray-500 text-xs flex-shrink-0">{rec.time}</span>
-                    </motion.div>
-                  ))
+                  <table className="w-full text-left border-collapse">
+                    <tbody className="divide-y divide-[#2A2D35]/30">
+                      {[...attendanceList].reverse().map((student, i) => (
+                        <motion.tr 
+                          key={student.studentId || i} 
+                          initial={{ opacity: 0, x: -10 }} 
+                          animate={{ opacity: 1, x: 0 }}
+                          className="group hover:bg-[#00D4FF]/5 transition-colors"
+                        >
+                          <td className="py-3 px-4">
+                            <div className="text-[10px] font-black text-[#F1F5F9] uppercase tracking-tighter truncate max-w-[150px]">
+                              {student.name}
+                            </div>
+                            <div className="text-[9px] font-mono text-[#64748B]">
+                              {student.rollNumber}
+                            </div>
+                          </td>
+                          <td className="py-3 px-4 text-right align-middle">
+                            <div className="flex items-center justify-end gap-3">
+                              <span className="font-mono text-[9px] text-[#334155]">{student.time}</span>
+                              <button 
+                                onClick={() => handleRemoveStudent(student.studentId)} 
+                                className="p-1.5 text-[#334155] hover:text-red-500 opacity-0 group-hover:opacity-100 transition-all border border-transparent hover:border-red-500/30"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </td>
+                        </motion.tr>
+                      ))}
+                    </tbody>
+                  </table>
                 )}
               </AnimatePresence>
             </div>
@@ -253,93 +227,53 @@ const SessionPage = () => {
         </div>
       </div>
 
-      {/* Fullscreen QR Modal */}
+      {/* Fullscreen QR Overlay */}
       <AnimatePresence>
         {isQRFullscreen && (
-          <>
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              className="fixed inset-0 bg-black/90 backdrop-blur-sm z-50"
-            />
-            <motion.div
-              initial={{ opacity: 0, scale: 0.9 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.9 }}
-              className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-8 p-8"
+          <motion.div 
+            initial={{ opacity: 0 }} 
+            animate={{ opacity: 1 }} 
+            exit={{ opacity: 0 }} 
+            className="fixed inset-0 z-[100] bg-[#0A0C10] flex flex-col items-center justify-center p-8"
+          >
+            <div className="absolute top-12 text-center">
+              <span className="font-mono text-[10px] text-[#00D4FF] tracking-[0.5em] uppercase font-black block mb-4">Uplink_Active</span>
+              <h2 className="text-6xl font-black text-[#F1F5F9] uppercase tracking-tighter">{currentSession.subjectName}</h2>
+              <p className="text-[#64748B] font-mono text-xl mt-2">{currentSession.className}</p>
+            </div>
+
+            <div className="relative p-8 bg-white rounded-sm scale-150">
+              <QRCodeDisplay sessionId={currentSession.sessionId} qrToken={qrToken} />
+              <div className="absolute -top-4 -left-4 w-12 h-12 border-t-4 border-l-4 border-[#00D4FF]"></div>
+              <div className="absolute -bottom-4 -right-4 w-12 h-12 border-b-4 border-r-4 border-[#00D4FF]"></div>
+            </div>
+
+            <button 
+              onClick={() => setIsQRFullscreen(false)} 
+              className="absolute bottom-12 flex items-center gap-3 px-8 py-4 bg-[#111318] border border-[#2A2D35] text-[#F1F5F9] font-black uppercase tracking-[0.2em] text-xs hover:border-[#00D4FF] transition-all"
             >
-              <div className="text-center">
-                <h2 className="text-4xl font-black text-white mb-2">
-                  {currentSession.subjectName}
-                </h2>
-                <p className="text-gray-400 text-xl">{currentSession.className}</p>
-              </div>
-
-              <QRCodeDisplay
-                sessionId={currentSession.sessionId}
-                qrToken={qrToken}
-              />
-
-              <p className="text-gray-400 text-lg">
-                Scan with your student portal app to mark attendance
-              </p>
-
-              <button
-                onClick={() => setIsQRFullscreen(false)}
-                className="flex items-center gap-2 px-5 py-2.5 bg-white/10 border border-white/20 text-white rounded-xl hover:bg-white/15 transition-colors"
-              >
-                <Minimize2 className="w-4 h-4" />
-                Exit Fullscreen
-              </button>
-            </motion.div>
-          </>
+              <Minimize2 className="w-4 h-4" /> Minimize_Broadcast
+            </button>
+          </motion.div>
         )}
       </AnimatePresence>
 
-      {/* End Session Confirmation */}
-      <Modal
-        isOpen={showEndModal}
-        onClose={() => setShowEndModal(false)}
-        title="End Attendance Session?"
-      >
-        <div className="space-y-4">
-          <div className="p-4 bg-yellow-500/10 border border-yellow-500/20 rounded-xl">
-            <p className="text-yellow-400 text-sm font-medium mb-1">This action is permanent</p>
-            <p className="text-gray-400 text-sm">
-              The QR code will stop working and the attendance ledger will be updated with{" "}
-              <strong className="text-white">{attendanceList.length} present student(s)</strong>.
+      {/* Termination Modal */}
+      <Modal isOpen={showEndModal} onClose={() => setShowEndModal(false)} title="SESSION_TERMINATION_PROTOCOL">
+        <div className="space-y-6">
+          <div className="p-4 bg-red-500/5 border border-red-500/20">
+            <p className="text-[#64748B] text-xs font-mono leading-relaxed">
+              WARNING: TERMINATING THIS SESSION WILL ENCRYPT AND FINALIZE <span className="text-red-500 font-bold">{attendanceList.length} RECORDS</span>. 
+              THIS ACTION CANNOT BE REVERSED.
             </p>
           </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <button
-              onClick={() => setShowEndModal(false)}
-              className="py-2.5 bg-white/5 border border-white/10 text-gray-300 rounded-xl hover:bg-white/10 transition-colors font-medium"
-            >
-              Cancel
-            </button>
-            <motion.button
-              whileHover={{ scale: 1.02 }}
-              whileTap={{ scale: 0.97 }}
-              onClick={handleEndSession}
-              disabled={ending}
-              className="py-2.5 bg-gradient-to-r from-red-500 to-rose-500 text-white font-bold rounded-xl disabled:opacity-70 disabled:cursor-not-allowed flex items-center justify-center gap-2"
-            >
-              {ending ? (
-                <motion.div
-                  className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full"
-                  animate={{ rotate: 360 }}
-                  transition={{ duration: 1, repeat: Infinity, ease: "linear" }}
-                />
-              ) : (
-                <>
-                  <StopCircle className="w-4 h-4" />
-                  End Session
-                </>
-              )}
-            </motion.button>
-          </div>
+          <button 
+            onClick={handleEndSession} 
+            disabled={ending} 
+            className="w-full py-4 bg-red-500 text-[#0A0C10] font-black text-xs uppercase tracking-[0.2em] hover:brightness-110 transition-all disabled:opacity-30"
+          >
+            {ending ? "PROCESSING_FINAL_HASH..." : "EXECUTE_TERMINATION"}
+          </button>
         </div>
       </Modal>
     </>

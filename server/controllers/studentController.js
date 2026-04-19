@@ -4,41 +4,52 @@ import AttendanceSession from '../models/AttendanceSession.js';
 // ──────────────────────────────────────────
 // GET /api/student/dashboard
 // ──────────────────────────────────────────
+// Get stats for the Student Dashboard
 export const getDashboardData = async (req, res) => {
   try {
     const studentId = req.user._id;
 
-    const ledger = await AttendanceLedger.find({ student: studentId })
+    // 1. Get all ledgers for this student (Cumulative)
+    const ledgers = await AttendanceLedger.find({ student: studentId })
       .populate('subject', 'name code')
-      .populate('class',   'name section')
-      .lean();
+      .populate('class', 'name section');
 
-    const totalClasses  = ledger.reduce((s, l) => s + (l.totalClasses || 0), 0);
-    const totalAttended = ledger.reduce((s, l) => s + (l.attended     || 0), 0);
+    let totalClasses = 0;
+    let attendedClasses = 0;
+    
+    ledgers.forEach(l => {
+      totalClasses += l.totalClasses;
+      attendedClasses += l.attended;
+    });
 
-    const subjectBreakdown = ledger.map((e) => ({
-      subject:      e.subject?.name || '—',
-      subjectCode:  e.subject?.code,
-      className:    `${e.class?.name || ''} ${e.class?.section || ''}`.trim(),
-      attended:     e.attended     || 0,
-      totalClasses: e.totalClasses || 0,
-      percentage:   e.totalClasses > 0 ? Math.round((e.attended / e.totalClasses) * 100) : 0,
-    }));
+    const percentage = totalClasses > 0 ? Math.round((attendedClasses / totalClasses) * 100) : 0;
+
+    // 2. Get the 5 most recent marked sessions
+    const recentSessions = await AttendanceSession.find({ 
+      'attendees.student': studentId 
+    })
+    .sort({ createdAt: -1 })
+    .limit(5)
+    .populate('subject', 'name code')
+    .lean();
 
     res.json({
       success: true,
-      data: {
-        studentName:        req.user.name,
-        rollNumber:         req.user.rollNumber,
-        department:         req.user.department,
-        overallPercentage:  totalClasses > 0 ? Math.round((totalAttended / totalClasses) * 100) : 0,
-        totalAttended,
+      stats: {
         totalClasses,
-        subjectBreakdown,
+        attendedClasses,
+        percentage,
+        enrolledSubjects: ledgers.length,
+        lastAttendance: recentSessions[0]?.createdAt || null
       },
+      recentSessions: recentSessions.map(s => ({
+        _id: s._id,
+        subjectName: s.subject?.name,
+        date: s.date,
+        status: 'Present'
+      }))
     });
   } catch (err) {
-    console.error('[getDashboardData]', err.message);
     res.status(500).json({ success: false, message: 'Server error' });
   }
 };

@@ -1,20 +1,20 @@
 import { useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
-import { Mail, Lock, QrCode, Eye, EyeOff, LogIn, Sparkles } from "lucide-react";
+import { Mail, Lock, Shield, Eye, EyeOff, LogIn, Activity } from "lucide-react";
 import { loginUser } from "../../services/authService";
 import useAuthStore from "../../store/authStore";
 import { getRoleRedirect } from "../../utils/helpers";
 import toast from "react-hot-toast";
 
 const ROLES = [
-  { value: "student", label: "Student", gradient: "from-cyan-500 to-blue-500" },
-  { value: "faculty", label: "Faculty", gradient: "from-purple-500 to-pink-500" },
-  { value: "admin", label: "Admin", gradient: "from-orange-500 to-red-500" },
+  { value: "student", label: "STUDENT" },
+  { value: "faculty", label: "FACULTY" },
+  { value: "admin", label: "ADMIN" },
 ];
 
 const LoginPage = () => {
-    const location = useLocation();
+  const location = useLocation();
   const setupMessage = location.state?.message;
   const [form, setForm] = useState({ email: "", password: "", role: "student" });
   const [showPassword, setShowPassword] = useState(false);
@@ -25,66 +25,62 @@ const LoginPage = () => {
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!form.email || !form.password) {
-      toast.error("Please fill in all fields");
+      toast.error("AUTH_ERROR: MISSING_CREDENTIALS");
       return;
     }
     setLoading(true);
     try {
       const data = await loginUser(form.email, form.password, form.role);
       login(data.user, data.token);
-      toast.success(`Welcome back, ${data.user.name.split(" ")[0]}! 👋`);
+      toast.success("ACCESS_GRANTED");
       navigate(getRoleRedirect(data.user.role), { replace: true });
     } catch (err) {
-      toast.error(err.message || "Login failed");
+      toast.error(err.message || "AUTH_FAILURE: INVALID_KEY");
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-gray-900 via-blue-900 to-slate-900 flex items-center justify-center p-4 relative overflow-hidden">
-        {setupMessage && (
-        <div className="mb-4 bg-green-50 border border-green-200 text-green-700 text-sm rounded-lg px-4 py-3">
-          ✓ {setupMessage}
-        </div>
-      )}
-      {/* Grid background */}
-      <div className="absolute inset-0 bg-[linear-gradient(rgba(255,255,255,0.05)_1px,transparent_1px),linear-gradient(90deg,rgba(255,255,255,0.05)_1px,transparent_1px)] bg-[size:50px_50px] [mask-image:radial-gradient(ellipse_80%_80%_at_50%_50%,black_40%,transparent)]" />
-
-      {/* Glows */}
-      <div className="absolute top-1/3 left-1/3 w-64 h-64 bg-green-500/10 rounded-full blur-3xl" />
-      <div className="absolute bottom-1/3 right-1/3 w-64 h-64 bg-blue-500/10 rounded-full blur-3xl" />
+    <div className="min-h-screen bg-[#0A0C10] flex items-center justify-center p-4 relative overflow-hidden font-sans selection:bg-[#00D4FF] selection:text-[#0A0C10]">
+      {/* Tactical UI Artifacts */}
+      <div className="absolute inset-0 pointer-events-none opacity-10">
+        <div className="absolute inset-0 bg-[linear-gradient(rgba(18,16,16,0)_50%,rgba(0,0,0,0.25)_50%),linear-gradient(90deg,rgba(0,212,255,0.02),rgba(0,255,0,0.01),rgba(0,212,255,0.02))] bg-[length:100%_4px,3px_100%]" />
+      </div>
 
       <motion.div
-        initial={{ opacity: 0, y: 30, scale: 0.96 }}
-        animate={{ opacity: 1, y: 0, scale: 1 }}
-        transition={{ duration: 0.5 }}
-        className="relative z-10 w-full max-w-md"
+        initial={{ opacity: 0, scale: 0.98 }}
+        animate={{ opacity: 1, scale: 1 }}
+        className="relative z-10 w-full max-w-[420px]"
       >
-        {/* Card */}
-        <div className="bg-white/5 backdrop-blur-xl border border-white/10 rounded-3xl p-8 shadow-2xl">
-          {/* Header */}
-          <div className="text-center mb-8">
-            <div className="inline-flex items-center justify-center w-16 h-16 bg-gradient-to-br from-green-500 to-emerald-600 rounded-2xl mb-4 shadow-lg shadow-green-500/30">
-              <QrCode className="w-8 h-8 text-white" />
-            </div>
-            <h1 className="text-3xl font-black text-white mb-1">
-              Smart<span className="bg-gradient-to-r from-green-400 to-emerald-400 bg-clip-text text-transparent">Attend</span>
-            </h1>
-            <p className="text-gray-400 text-sm">QR-Based Attendance System</p>
+        {/* Brand Terminal Header */}
+        <div className="flex flex-col items-center mb-8">
+          <div className="flex items-center gap-3 mb-2">
+            <Shield className="w-8 h-8 text-[#00D4FF]" strokeWidth={1.5} />
+            <h1 className="text-2xl font-semibold tracking-tighter text-[#00D4FF] uppercase">ProxyShield</h1>
           </div>
+          <p className="font-mono text-[10px] uppercase tracking-[0.3em] text-[#64748B] font-bold">Secure Access Terminal</p>
+        </div>
 
-          {/* Role selector */}
-          <div className="grid grid-cols-3 gap-2 mb-6">
-            {ROLES.map(({ value, label, gradient }) => (
+        {/* Monolithic Auth Card */}
+        <div className="bg-[#111318] border border-[#2A2D35] rounded-sm p-8 shadow-2xl">
+          {setupMessage && (
+            <div className="mb-6 bg-[#10B981]/5 border border-[#10B981]/20 text-[#10B981] text-[10px] font-bold font-mono px-4 py-2 uppercase tracking-widest">
+              SYSTEM_READY: {setupMessage}
+            </div>
+          )}
+
+          {/* Role Segmented Controller */}
+          <div className="flex items-center justify-between mb-8 border border-[#2A2D35] p-1">
+            {ROLES.map(({ value, label }) => (
               <button
                 key={value}
                 type="button"
                 onClick={() => setForm((f) => ({ ...f, role: value }))}
-                className={`py-2 rounded-xl text-sm font-semibold transition-all duration-200 border ${
+                className={`flex-1 py-2 text-[10px] font-black tracking-widest transition-all ${
                   form.role === value
-                    ? `bg-gradient-to-r ${gradient} text-white border-transparent shadow-lg`
-                    : "bg-white/5 text-gray-400 border-white/10 hover:border-white/20 hover:text-white"
+                    ? "bg-[#00D4FF] text-[#0A0C10]"
+                    : "text-[#64748B] hover:text-[#F1F5F9]"
                 }`}
               >
                 {label}
@@ -92,74 +88,66 @@ const LoginPage = () => {
             ))}
           </div>
 
-          {/* Form */}
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <div className="relative">
-              <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-500" />
-              <input
-                type="email"
-                placeholder="Email address"
-                value={form.email}
-                onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))}
-                className="w-full bg-white/5 border border-white/10 rounded-xl pl-10 pr-4 py-3 text-white placeholder:text-gray-600 focus:outline-none focus:border-green-500/50 focus:bg-white/8 transition-all text-sm"
-              />
+          <form onSubmit={handleSubmit} className="space-y-6">
+            <div className="space-y-2">
+              <label className="font-mono text-[9px] uppercase tracking-widest text-[#64748B] font-bold px-1">Institutional_Identity</label>
+              <div className="relative group">
+                <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#334155] group-focus-within:text-[#00D4FF] transition-colors" />
+                <input
+                  type="email"
+                  placeholder="USER@INSTITUTION.EDU"
+                  value={form.email}
+                  onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))}
+                  className="w-full bg-[#0A0C10] border border-[#2A2D35] rounded-sm py-3 pl-10 pr-4 text-[#F1F5F9] font-mono text-xs placeholder:text-[#334155] focus:outline-none focus:border-[#00D4FF] transition-all"
+                />
+              </div>
             </div>
 
-            <div className="relative">
-              <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-500" />
-              <input
-                type={showPassword ? "text" : "password"}
-                placeholder="Password"
-                value={form.password}
-                onChange={(e) => setForm((f) => ({ ...f, password: e.target.value }))}
-                className="w-full bg-white/5 border border-white/10 rounded-xl pl-10 pr-11 py-3 text-white placeholder:text-gray-600 focus:outline-none focus:border-green-500/50 focus:bg-white/8 transition-all text-sm"
-              />
-              <button
-                type="button"
-                onClick={() => setShowPassword((s) => !s)}
-                className="absolute right-3.5 top-1/2 -translate-y-1/2 text-gray-500 hover:text-gray-300 transition-colors"
-              >
-                {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-              </button>
+            <div className="space-y-2">
+              <label className="font-mono text-[9px] uppercase tracking-widest text-[#64748B] font-bold px-1">Credential_Key</label>
+              <div className="relative group">
+                <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#334155] group-focus-within:text-[#00D4FF] transition-colors" />
+                <input
+                  type={showPassword ? "text" : "password"}
+                  placeholder="••••••••••••"
+                  value={form.password}
+                  onChange={(e) => setForm((f) => ({ ...f, password: e.target.value }))}
+                  className="w-full bg-[#0A0C10] border border-[#2A2D35] rounded-sm py-3 pl-10 pr-12 text-[#F1F5F9] font-mono text-xs placeholder:text-[#334155] focus:outline-none focus:border-[#00D4FF] transition-all"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((s) => !s)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-[#334155] hover:text-[#00D4FF] transition-colors"
+                >
+                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
             </div>
 
-            <motion.button
+            <button
               type="submit"
               disabled={loading}
-              whileHover={!loading ? { scale: 1.02, y: -1 } : {}}
-              whileTap={!loading ? { scale: 0.98 } : {}}
-              className="w-full py-3 bg-gradient-to-r from-green-500 to-emerald-500 text-white font-bold rounded-xl flex items-center justify-center gap-2 shadow-lg shadow-green-500/20 hover:shadow-green-500/30 transition-all duration-200 disabled:opacity-70 disabled:cursor-not-allowed"
+              className="w-full py-4 bg-[#00D4FF] text-[#0A0C10] font-black text-xs uppercase tracking-[0.2em] rounded-sm hover:brightness-110 active:scale-[0.99] transition-all shadow-[0_0_20px_rgba(0,212,255,0.1)] flex items-center justify-center gap-2"
             >
-              {loading ? (
-                <motion.div
-                  className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full"
-                  animate={{ rotate: 360 }}
-                  transition={{ duration: 1, repeat: Infinity, ease: "linear" }}
-                />
-              ) : (
-                <>
-                  <LogIn className="w-4 h-4" />
-                  Sign In as {ROLES.find((r) => r.value === form.role)?.label}
-                </>
-              )}
-            </motion.button>
+              {loading ? "AUTHENTICATING..." : "Establish_Secure_Session"}
+            </button>
           </form>
 
-          <div className="mt-6 flex items-center gap-2 px-3 py-2.5 bg-green-500/5 border border-green-500/20 rounded-xl">
-            <Sparkles className="w-4 h-4 text-green-400 flex-shrink-0" />
-            <p className="text-xs text-gray-400">
-              Secure JWT authentication. Your session is protected.
-            </p>
-          </div>
-          <div className="mt-6 text-center">
-            <p className="text-sm text-gray-400">
-              Don't have an account?{" "}
-              <Link to="/signup" className="text-white font-medium hover:underline">
-                Sign Up
-              </Link>
+          {/* Footer Security Status */}
+          <div className="mt-8 pt-6 border-t border-[#2A2D35]/30 flex flex-col items-center gap-4">
+            <div className="flex items-center gap-2 px-3 py-1.5 bg-[#0A0C10] border border-[#2A2D35]">
+              <div className="w-1.5 h-1.5 bg-[#10B981] rounded-none animate-pulse shadow-[0_0_8px_#10B981]" />
+              <span className="text-[9px] font-mono text-[#64748B] font-bold uppercase tracking-widest">ENCRYPTION: AES_256_ACTIVE</span>
+            </div>
+            
+            <p className="text-[10px] text-[#334155] font-bold uppercase tracking-tighter">
+              New Operator? <Link to="/signup" className="text-[#00D4FF] ml-1 hover:underline">Provision Account</Link>
             </p>
           </div>
         </div>
+
+        {/* System Metadata Deco */}
+        
       </motion.div>
     </div>
   );

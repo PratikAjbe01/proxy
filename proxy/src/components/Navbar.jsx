@@ -1,6 +1,6 @@
 import { Link, useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
-import { LogOut, User, Bell, QrCode } from "lucide-react";
+import { LogOut, User, Bell, Shield, Terminal } from "lucide-react";
 import useAuthStore from "../store/authStore";
 import { logoutUser } from "../services/authService";
 import toast from "react-hot-toast";
@@ -11,68 +11,78 @@ const Navbar = ({ onMenuClick }) => {
 
   const handleLogout = async () => {
     try {
+      // Logic for session termination
       await logoutUser(token);
     } finally {
       logout();
       navigate("/login");
-      toast.success("Logged out successfully");
+      toast.success("SESSION_TERMINATED");
     }
   };
 
-  const roleColors = {
-    student: "from-cyan-500 to-blue-500",
-    faculty: "from-purple-500 to-pink-500",
-    admin: "from-orange-500 to-red-500",
-  };
-
   return (
-    <header className="h-16 border-b border-white/10 bg-gray-900/80 backdrop-blur-xl flex items-center justify-between px-4 lg:px-8 sticky top-0 z-30">
-      {/* Left: Logo + menu toggle */}
-      <div className="flex items-center gap-3">
+    <header className="h-16 border-b border-[#2A2D35] bg-[#0A0C10]/90 backdrop-blur-md flex items-center justify-between px-4 lg:px-8 sticky top-0 z-30">
+      
+      {/* Left: Terminal Brand & Menu */}
+      <div className="flex items-center gap-4">
         <button
           onClick={onMenuClick}
-          className="lg:hidden w-9 h-9 flex items-center justify-center rounded-lg bg-white/5 hover:bg-white/10 transition-colors"
+          className="lg:hidden w-10 h-10 flex flex-col items-center justify-center border border-[#2A2D35] hover:border-[#00D4FF] transition-colors group"
         >
-          <span className="sr-only">Menu</span>
           <div className="w-5 flex flex-col gap-1">
-            {[0, 1, 2].map((i) => (
-              <span key={i} className="block h-0.5 w-full bg-white/70 rounded" />
-            ))}
+            <span className="block h-0.5 w-full bg-[#00D4FF] group-hover:shadow-[0_0_8px_#00D4FF]" />
+            <span className="block h-0.5 w-3/4 bg-[#00D4FF] group-hover:shadow-[0_0_8px_#00D4FF]" />
+            <span className="block h-0.5 w-full bg-[#00D4FF] group-hover:shadow-[0_0_8px_#00D4FF]" />
           </div>
         </button>
-        <Link to="/" className="flex items-center gap-2">
-          <div className="w-8 h-8 bg-gradient-to-br from-green-500 to-emerald-600 rounded-lg flex items-center justify-center">
-            <QrCode className="w-4 h-4 text-white" />
+
+        <div className="flex items-center gap-3">
+          <Shield className="w-6 h-6 text-[#00D4FF]" strokeWidth={1.5} />
+          <div className="hidden sm:block">
+            <h1 className="text-lg font-black tracking-tighter text-[#00D4FF] uppercase leading-none">
+              ProxyShield
+            </h1>
+            <p className="font-mono text-[8px] uppercase tracking-[0.2em] text-[#64748B] mt-1">
+              Mainframe_Access
+            </p>
           </div>
-          <span className="font-bold text-white hidden sm:block">
-            Smart<span className="bg-gradient-to-r from-green-400 to-emerald-400 bg-clip-text text-transparent">Attend</span>
-          </span>
-        </Link>
+        </div>
       </div>
 
-      {/* Right: User info */}
-      <div className="flex items-center gap-2 sm:gap-3">
-        <button className="w-9 h-9 flex items-center justify-center rounded-lg bg-white/5 hover:bg-white/10 transition-colors text-gray-400 hover:text-white">
+      {/* Right: Operator Intel & Session Control */}
+      <div className="flex items-center gap-3">
+        
+        {/* Alerts / Logs */}
+        <button className="hidden md:flex w-10 h-10 items-center justify-center border border-[#2A2D35] text-[#334155] hover:text-[#00D4FF] hover:border-[#00D4FF] transition-all">
           <Bell className="w-4 h-4" />
         </button>
 
-        <div className="flex items-center gap-2 px-3 py-1.5 bg-white/5 border border-white/10 rounded-xl">
-          <div className={`w-7 h-7 bg-gradient-to-br ${roleColors[role] || "from-gray-500 to-gray-600"} rounded-lg flex items-center justify-center`}>
-            <User className="w-3.5 h-3.5 text-white" />
+        {/* User Identity Chip */}
+        <div className="flex items-center gap-3 px-3 py-1.5 bg-[#111318] border border-[#2A2D35]">
+          <div className="w-7 h-7 bg-[#0A0C10] border border-[#00D4FF]/30 flex items-center justify-center">
+            <User className="w-3.5 h-3.5 text-[#00D4FF]" />
           </div>
-          <div className="hidden sm:block">
-            <p className="text-white text-sm font-medium leading-none">{user?.name?.split(" ")[0]}</p>
-            <p className="text-gray-500 text-xs capitalize">{role}</p>
+          <div className="hidden sm:block border-l border-[#2A2D35] pl-3">
+            <p className="text-[#F1F5F9] font-mono text-[10px] font-black uppercase leading-none tracking-tight">
+              {user?.name?.split(" ")[0] || "OPERATOR"}
+            </p>
+            <p className="text-[#64748B] font-mono text-[8px] uppercase tracking-widest mt-1">
+              ID: {role}_SECURED
+            </p>
           </div>
         </div>
 
+        {/* Logout / Kill Switch */}
         <motion.button
-          whileHover={{ scale: 1.05 }}
-          whileTap={{ scale: 0.95 }}
+          whileHover={{ backgroundColor: "rgba(239, 68, 68, 0.1)" }}
+          whileTap={{ scale: 0.98 }}
           onClick={handleLogout}
-          className="w-9 h-9 flex items-center justify-center rounded-lg bg-red-500/10 hover:bg-red-500/20 text-red-400 hover:text-red-300 transition-colors border border-red-500/20"
+          className="h-10 px-3 flex items-center gap-2 border border-red-500/30 text-red-500 hover:border-red-500 transition-all group"
         >
           <LogOut className="w-4 h-4" />
+          <span className="hidden lg:block font-mono text-[10px] font-black uppercase tracking-tighter">
+            Kill_Session
+          </span>
         </motion.button>
       </div>
     </header>

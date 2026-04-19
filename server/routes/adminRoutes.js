@@ -6,6 +6,7 @@ import {
   getSubjects, createSubject, updateSubject, deleteSubject,
   getClasses,  createClass,   updateClass,   deleteClass,
   getAttendanceReports,
+  enrollStudentAdmin,
 } from '../controllers/adminController.js';
 import { verifyToken, restrictTo } from '../middleware/authMiddleware.js';
 
@@ -29,5 +30,10 @@ router.route('/classes').get(getClasses).post(createClass);
 router.route('/classes/:id').put(updateClass).delete(deleteClass);
 
 router.get('/reports', getAttendanceReports);
+// adminRoutes.js
+router.post('/classes/:id/enroll', verifyToken, restrictTo('admin'), enrollStudentAdmin);
+
+// facultyRoutes.js
+
 
 export default router;

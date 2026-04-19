@@ -231,12 +231,19 @@ export const getClasses = async (_req, res) => {
 
 export const createClass = async (req, res) => {
   try {
-    const { name, section, department, assignments, students } = req.body;
-    if (!name)
-      return res.status(400).json({ success: false, message: 'Class name is required' });
+    // 1. Add 'semester' to the extracted variables
+    const { name, semester, section, department, assignments, students } = req.body;
+    
+    // 2. Validate both required fields
+    if (!name || !semester)
+      return res.status(400).json({ success: false, message: 'Class name and semester are required' });
 
+    // 3. Pass 'semester' into the database creation
     const cls = await Class.create({
-      name, section, department,
+      name, 
+      semester, 
+      section, 
+      department,
       assignments: assignments || [],
       students:    students    || [],
     });
@@ -250,7 +257,7 @@ export const createClass = async (req, res) => {
     res.status(201).json({ success: true, class: cls });
   } catch (err) {
     console.error('[createClass]', err.message);
-    res.status(500).json({ success: false, message: 'Server error' });
+    res.status(500).json({ success: false, message: 'Server error: ' + err.message });
   }
 };
 
@@ -302,6 +309,33 @@ export const getAttendanceReports = async (_req, res) => {
 
     res.json({ success: true, reports });
   } catch (err) {
+    res.status(500).json({ success: false, message: 'Server error' });
+  }
+};
+
+
+
+// POST /api/admin/classes/:id/enroll
+export const enrollStudentAdmin = async (req, res) => {
+  try {
+    const { id: classId } = req.params;
+    const { studentId } = req.body;
+
+    // Verify student existence and role
+    const student = await User.findOne({ _id: studentId, role: 'student' });
+    if (!student) return res.status(404).json({ success: false, message: 'Student not found' });
+
+    const cls = await Class.findByIdAndUpdate(
+      classId,
+      { $addToSet: { students: studentId } }, // Prevents duplicates
+      { new: true }
+    ).populate('students', 'name rollNumber email');
+
+    if (!cls) return res.status(404).json({ success: false, message: 'Class not found' });
+
+    res.json({ success: true, message: 'Student enrolled successfully', class: cls });
+  } catch (err) {
+    console.error('[enrollStudentAdmin]', err.message);
     res.status(500).json({ success: false, message: 'Server error' });
   }
 };

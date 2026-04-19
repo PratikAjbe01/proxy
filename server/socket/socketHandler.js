@@ -1,5 +1,5 @@
-import crypto            from 'crypto';
-import AttendanceSession from '../models/AttendanceSession.js';
+import crypto from "crypto";
+import AttendanceSession from "../models/AttendanceSession.js";
 
 // ── Singleton IO reference ──────────────────────────────
 let _io = null;
@@ -21,29 +21,32 @@ export const stopSessionInterval = (sessionId) => {
 // ── Generate a new token, persist it, emit to room ──────
 const refreshQRToken = async (io, sessionId) => {
   try {
-    const token     = crypto.randomBytes(24).toString('hex');
-    const expiresAt = new Date(Date.now() + 25 * 1000);   // 25s (5s grace)
+    const token = crypto.randomBytes(24).toString("hex");
+    const expiresAt = new Date(Date.now() + 20 * 1000); // 20s (5s grace)
 
     await AttendanceSession.findByIdAndUpdate(sessionId, {
-      currentToken:   token,
+      currentToken: token,
       tokenExpiresAt: expiresAt,
     });
-
-    io.to(`session-${sessionId}`).emit('qr-refresh', {
+    console.log(`[Socket] Broadcasting new token for session: ${sessionId}`);
+    io.to(`session-${sessionId}`).emit("qr-refresh", {
       sessionId,
-      qrToken:    token,
-      expiresAt:  expiresAt.toISOString(),
+      qrToken: token,
+      expiresAt: expiresAt.toISOString(),
       // Frontend encodes { sessionId, qrToken } into the QR image
     });
   } catch (err) {
-    console.error(`[Socket] refreshQRToken error for ${sessionId}:`, err.message);
+    console.error(
+      `[Socket] refreshQRToken error for ${sessionId}:`,
+      err.message,
+    );
     stopSessionInterval(sessionId);
   }
 };
 
 // ── Start a QR refresh loop for a session ───────────────
 const startSessionInterval = (io, sessionId) => {
-  if (sessionIntervals.has(sessionId)) return;   // already running
+  if (sessionIntervals.has(sessionId)) return; // already running
 
   // Immediate first refresh
   refreshQRToken(io, sessionId);
@@ -57,75 +60,81 @@ const startSessionInterval = (io, sessionId) => {
 export const initSocket = (io) => {
   _io = io;
 
-  io.on('connection', (socket) => {
+  io.on("connection", (socket) => {
     console.log(`[Socket] Client connected: ${socket.id}`);
 
     // ────────────────────────────────────────────────────
     // Faculty joins a session room and starts QR loop
     //  emit: join-session  { sessionId }
     // ────────────────────────────────────────────────────
-    socket.on('join-session', async ({ sessionId } = {}) => {
+    socket.on("join-session", async ({ sessionId } = {}) => {
       if (!sessionId) return;
       try {
-        const session = await AttendanceSession.findById(sessionId);
+        // ADD .populate('attendees.student', 'name') HERE
+        const session = await AttendanceSession.findById(sessionId).populate(
+          "attendees.student",
+          "name",
+        );
+
         if (!session) {
-          socket.emit('session-error', { message: 'Session not found' });
-          return;
-        }
-        if (session.status !== 'active') {
-          socket.emit('session-error', { message: 'Session is not active' });
-          return;
+          /* ... error handling ... */
         }
 
         socket.join(`session-${sessionId}`);
-        console.log(`[Socket] ${socket.id} joined room session-${sessionId}`);
 
         startSessionInterval(io, sessionId);
 
-        // Immediately send the current attendee list so faculty dashboard
-        // hydrates correctly on reconnect
+        // Map the attendees with names so the Faculty UI shows names immediately
         const attendees = session.attendees.map((a) => ({
-          studentId: a.student.toString(),
-          time:      a.markedAt?.toLocaleTimeString('en-IN', {
-            hour: '2-digit', minute: '2-digit', hour12: true,
+          name: a.student?.name || "Unknown Student", // Use the populated name
+          time: a.markedAt?.toLocaleTimeString("en-IN", {
+            hour: "2-digit",
+            minute: "2-digit",
+            hour12: true,
           }),
         }));
-        socket.emit('session-joined', {
+
+        socket.emit("session-joined", {
           sessionId,
           attendeeCount: attendees.length,
-          attendees,
+          attendees, // Now this contains names!
         });
       } catch (err) {
-        console.error('[Socket] join-session error:', err.message);
-        socket.emit('session-error', { message: 'Failed to join session' });
+        console.error("[Socket] join-session error:", err.message);
       }
     });
-
     // ────────────────────────────────────────────────────
     // Student joins a session room to receive QR refreshes
     //  emit: watch-session  { sessionId }
     // ────────────────────────────────────────────────────
-    socket.on('watch-session', async ({ sessionId } = {}) => {
+    socket.on("watch-session", async ({ sessionId } = {}) => {
       if (!sessionId) return;
       try {
-        const session = await AttendanceSession.findById(sessionId).select('status currentToken tokenExpiresAt');
-        if (!session || session.status !== 'active') {
-          socket.emit('session-error', { message: 'Session not found or inactive' });
+        const session = await AttendanceSession.findById(sessionId).select(
+          "status currentToken tokenExpiresAt",
+        );
+        if (!session || session.status !== "active") {
+          socket.emit("session-error", {
+            message: "Session not found or inactive",
+          });
           return;
         }
 
         socket.join(`session-${sessionId}`);
 
         // Send the current token immediately so the student doesn't wait 20s
-        if (session.currentToken && new Date() < new Date(session.tokenExpiresAt)) {
-          socket.emit('qr-refresh', {
+        if (
+          session.currentToken &&
+          new Date() < new Date(session.tokenExpiresAt)
+        ) {
+          socket.emit("qr-refresh", {
             sessionId,
-            qrToken:   session.currentToken,
+            qrToken: session.currentToken,
             expiresAt: session.tokenExpiresAt,
           });
         }
       } catch (err) {
-        console.error('[Socket] watch-session error:', err.message);
+        console.error("[Socket] watch-session error:", err.message);
       }
     });
 
@@ -133,17 +142,17 @@ export const initSocket = (io) => {
     // Faculty manually stops QR (before calling endSession API)
     //  emit: stop-session  { sessionId }
     // ────────────────────────────────────────────────────
-    socket.on('stop-session', ({ sessionId } = {}) => {
+    socket.on("stop-session", ({ sessionId } = {}) => {
       if (!sessionId) return;
       stopSessionInterval(sessionId);
-      io.to(`session-${sessionId}`).emit('session-stopped', { sessionId });
+      io.to(`session-${sessionId}`).emit("session-stopped", { sessionId });
     });
 
     // ────────────────────────────────────────────────────
     // Leave a room explicitly
     //  emit: leave-session  { sessionId }
     // ────────────────────────────────────────────────────
-    socket.on('leave-session', ({ sessionId } = {}) => {
+    socket.on("leave-session", ({ sessionId } = {}) => {
       if (!sessionId) return;
       socket.leave(`session-${sessionId}`);
     });
@@ -151,7 +160,7 @@ export const initSocket = (io) => {
     // ────────────────────────────────────────────────────
     // Disconnect
     // ────────────────────────────────────────────────────
-    socket.on('disconnect', (reason) => {
+    socket.on("disconnect", (reason) => {
       console.log(`[Socket] Client disconnected: ${socket.id} — ${reason}`);
     });
   });

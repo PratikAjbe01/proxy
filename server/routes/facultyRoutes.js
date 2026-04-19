@@ -6,13 +6,14 @@ import {
   updateFacultyClass,
   deleteFacultyClass,
   addStudentToClass,
-  removeStudentFromClass,
   getFacultySubjects,
   getAllStudentsForFaculty,
   startSession,
   endSession,
   getFacultySessions,
   getFacultyReports,
+  removeStudentFromSession,
+  addStudentToClassFaculty,
 } from "../controllers/facultyController.js";
 import { verifyToken, restrictTo } from "../middleware/authMiddleware.js";
 
@@ -30,11 +31,12 @@ router.route("/my-classes/:id")
   .delete(deleteFacultyClass);
 
 router.post("/my-classes/:id/students",              addStudentToClass);
-router.delete("/my-classes/:id/students/:studentId", removeStudentFromClass);
+router.delete('/session/:sessionId/student/:studentId', verifyToken, restrictTo('faculty'), removeStudentFromSession);
 
 // ── Reference data (for dropdowns) ───────────────────
 router.get("/subjects", getFacultySubjects);
 router.get("/students", getAllStudentsForFaculty);
+router.post('/my-classes/:id/students', verifyToken, restrictTo('faculty'), addStudentToClassFaculty);
 
 // ── Sessions ──────────────────────────────────────────
 router.post("/start-session", startSession);
